@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.contentOrNull
 
 // ─── Notification Enums ─────────────────────────────────────────────────────
@@ -24,18 +25,29 @@ import kotlinx.serialization.json.contentOrNull
 /**
  * Reason why authentication is required.
  */
-@Serializable
-enum class AuthRequiredReason {
-    /**
-     * The client has not yet authenticated for the resource
-     */
-    @SerialName("required")
-    REQUIRED,
-    /**
-     * A previously valid token has expired or been revoked
-     */
-    @SerialName("expired")
-    EXPIRED
+@Serializable(with = AuthRequiredReasonSerializer::class)
+@JvmInline
+value class AuthRequiredReason(val rawValue: String) {
+    companion object {
+        /**
+         * The client has not yet authenticated for the resource
+         */
+        val REQUIRED: AuthRequiredReason = AuthRequiredReason("required")
+        /**
+         * A previously valid token has expired or been revoked
+         */
+        val EXPIRED: AuthRequiredReason = AuthRequiredReason("expired")
+    }
+}
+
+internal object AuthRequiredReasonSerializer : KSerializer<AuthRequiredReason> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AuthRequiredReason", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: AuthRequiredReason) {
+        encoder.encodeString(value.rawValue)
+    }
+    override fun deserialize(decoder: Decoder): AuthRequiredReason =
+        AuthRequiredReason(decoder.decodeString())
 }
 
 // ─── Notification Types ─────────────────────────────────────────────────────
@@ -120,9 +132,9 @@ data class AuthRequiredParams(
      */
     val channel: String,
     /**
-     * The protected resource identifier that requires authentication
+     * Complete RFC 9728 metadata for the protected resource that requires authentication
      */
-    val resource: String,
+    val resource: ProtectedResourceMetadata,
     /**
      * Why authentication is required
      */
@@ -192,19 +204,24 @@ data class PartialSessionSummary(
      */
     val activity: String? = null,
     /**
+     * Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+     */
+    val origin: SessionOrigin? = null,
+    /**
      * Server-owned project for this session
      */
     val project: ProjectInfo? = null,
     /**
      * The working directories the session's agent has tool access to, as
-     * maintained by the `session/workingDirectorySet` /
-     * `session/workingDirectoryRemoved` actions. Directories are equal peers
-     * except when the agent advertises
-     * {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-     * entry is then a fixed process root). Individual chats MAY restrict to a
-     * subset via {@link ChatSummary.workingDirectories | their own
-     * `workingDirectories`}; a chat that sets none operates against this full
-     * set.
+     * maintained by working-directory actions. Directories are equal peers except
+     * when the agent advertises
+     * {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+     * {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+     * entry is then a fixed process root), or advertises `primaryReplacement`
+     * (the first entry is a protected, replaceable primary slot). Individual chats
+     * MAY restrict to a subset via
+     * {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+     * chat that sets none operates against this full set.
      */
     val workingDirectories: List<String>? = null,
     /**

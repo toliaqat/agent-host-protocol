@@ -11,7 +11,7 @@
  * Run: npx tsx --test types/reducers.test.ts
  */
 
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -25,11 +25,13 @@ import {
   changesetReducer,
   annotationsReducer,
   resourceWatchReducer,
+  automationReducer,
+  automationRunReducer,
   isClientDispatchable,
 } from './reducers.js';
 import { IS_CLIENT_DISPATCHABLE } from './action-origin.generated.js';
 import { ActionType } from './actions.js';
-import type { RootState, SessionState, ChatState, TerminalState, ChangesetState, AnnotationsState, ResourceWatchState } from './state.js';
+import type { RootState, SessionState, ChatState, TerminalState, ChangesetState, AnnotationsState, ResourceWatchState, AutomationCatalogState, AutomationRunState } from './state.js';
 import {
   SessionStatus,
   TurnState,
@@ -54,6 +56,8 @@ function readChannelSources(baseName: string): string {
     'channels-changeset',
     'channels-annotations',
     'channels-resource-watch',
+    'channels-automation',
+    'channels-automation-run',
   ];
   return dirs
     .map(dir => {
@@ -69,11 +73,11 @@ function readChannelSources(baseName: string): string {
 
 // ─── Fixture Loading ─────────────────────────────────────────────────────────
 
-type FixtureState = RootState | SessionState | ChatState | TerminalState | ChangesetState | AnnotationsState | ResourceWatchState;
+type FixtureState = RootState | SessionState | ChatState | TerminalState | ChangesetState | AnnotationsState | ResourceWatchState | AutomationCatalogState | AutomationRunState;
 
 interface Fixture {
   description: string;
-  reducer: 'root' | 'session' | 'chat' | 'terminal' | 'changeset' | 'annotations' | 'resourceWatch';
+  reducer: 'root' | 'session' | 'chat' | 'terminal' | 'changeset' | 'annotations' | 'resourceWatch' | 'automation' | 'automationRun';
   initial: FixtureState;
   actions: unknown[];
   expected: FixtureState;
@@ -106,24 +110,7 @@ const fixtures: Fixture[] = fixtureFiles.map(f => {
 
 // ─── Fixture-Driven Reducer Tests ────────────────────────────────────────────
 
-/**
- * The reducers call Date.now() for modifiedAt timestamps.
- * We mock it to a fixed value (9999) matching what was used during
- * fixture generation, so expected values match exactly.
- */
-const MOCK_NOW = 9999;
-let originalDateNow: typeof Date.now;
-
 describe('reducer fixtures', () => {
-  beforeEach(() => {
-    originalDateNow = Date.now;
-    Date.now = () => MOCK_NOW;
-  });
-
-  afterEach(() => {
-    Date.now = originalDateNow;
-  });
-
   for (const fixture of fixtures) {
     it(fixture.description, () => {
       let state = fixture.initial;
@@ -140,6 +127,10 @@ describe('reducer fixtures', () => {
           state = annotationsReducer(state as AnnotationsState, action as any);
         } else if (fixture.reducer === 'resourceWatch') {
           state = resourceWatchReducer(state as ResourceWatchState, action as any);
+        } else if (fixture.reducer === 'automation') {
+          state = automationReducer(state as AutomationCatalogState, action as any);
+        } else if (fixture.reducer === 'automationRun') {
+          state = automationRunReducer(state as AutomationRunState, action as any);
         } else {
           state = sessionReducer(state as SessionState, action as any);
         }

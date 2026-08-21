@@ -14,20 +14,47 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 #[allow(unused_imports)]
 use crate::state::{
     AgentSelection, AnnotationsSummary, ChangesSummary, Changeset, FileEdit, ModelSelection,
-    ProjectInfo, SessionStatus, SessionSummary,
+    ProjectInfo, ProtectedResourceMetadata, SessionOrigin, SessionStatus, SessionSummary,
 };
 
 // ─── Enums ────────────────────────────────────────────────────────────
 
 /// Reason why authentication is required.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AuthRequiredReason {
     /// The client has not yet authenticated for the resource
-    #[serde(rename = "required")]
     Required,
     /// A previously valid token has expired or been revoked
-    #[serde(rename = "expired")]
     Expired,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for AuthRequiredReason {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Required => serializer.serialize_str("required"),
+            Self::Expired => serializer.serialize_str("expired"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AuthRequiredReason {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "required" => Self::Required,
+            "expired" => Self::Expired,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 // ─── Notification Payloads ────────────────────────────────────────────
@@ -153,8 +180,8 @@ pub struct ProgressParams {
 /// This notification MAY be associated with any channel — for example, an
 /// agent advertised on the root channel, or a per-session resource. The
 /// `channel` field identifies the subscription the auth requirement belongs
-/// to; the `resource` field carries the OAuth-protected resource identifier
-/// (per RFC 9728).
+/// to; the `resource` field carries the complete OAuth protected resource
+/// metadata (per RFC 9728).
 ///
 /// Clients should obtain a fresh token and push it via the `authenticate`
 /// command.
@@ -163,8 +190,8 @@ pub struct ProgressParams {
 pub struct AuthRequiredParams {
     /// Channel URI this notification belongs to
     pub channel: Uri,
-    /// The protected resource identifier that requires authentication
-    pub resource: String,
+    /// Complete RFC 9728 metadata for the protected resource that requires authentication
+    pub resource: ProtectedResourceMetadata,
     /// Why authentication is required
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<AuthRequiredReason>,
@@ -245,18 +272,22 @@ pub struct PartialSessionSummary {
     /// Human-readable description of what the session is currently doing
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
+    /// Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<SessionOrigin>,
     /// Server-owned project for this session
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectInfo>,
     /// The working directories the session's agent has tool access to, as
-    /// maintained by the `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` actions. Directories are equal peers
-    /// except when the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-    /// entry is then a fixed process root). Individual chats MAY restrict to a
-    /// subset via {@link ChatSummary.workingDirectories | their own
-    /// `workingDirectories`}; a chat that sets none operates against this full
-    /// set.
+    /// maintained by working-directory actions. Directories are equal peers except
+    /// when the agent advertises
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+    /// entry is then a fixed process root), or advertises `primaryReplacement`
+    /// (the first entry is a protected, replaceable primary slot). Individual chats
+    /// MAY restrict to a subset via
+    /// {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+    /// chat that sets none operates against this full set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_directories: Option<Vec<Uri>>,
     /// Lightweight summary of this session's inline annotations channel

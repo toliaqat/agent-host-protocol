@@ -5,11 +5,32 @@ import Foundation
 // MARK: - Notification Enums
 
 /// Reason why authentication is required.
-public enum AuthRequiredReason: String, Codable, Sendable {
+public enum AuthRequiredReason: Codable, Sendable, Equatable {
     /// The client has not yet authenticated for the resource
-    case required = "required"
+    case required
     /// A previously valid token has expired or been revoked
-    case expired = "expired"
+    case expired
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "required": self = .required
+        case "expired": self = .expired
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .required: try container.encode("required")
+        case .expired: try container.encode("expired")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 // MARK: - Notification Types
@@ -102,14 +123,14 @@ public struct ProgressParams: Codable, Sendable {
 public struct AuthRequiredParams: Codable, Sendable {
     /// Channel URI this notification belongs to
     public var channel: String
-    /// The protected resource identifier that requires authentication
-    public var resource: String
+    /// Complete RFC 9728 metadata for the protected resource that requires authentication
+    public var resource: ProtectedResourceMetadata
     /// Why authentication is required
     public var reason: AuthRequiredReason?
 
     public init(
         channel: String,
-        resource: String,
+        resource: ProtectedResourceMetadata,
         reason: AuthRequiredReason? = nil
     ) {
         self.channel = channel
@@ -180,17 +201,20 @@ public struct PartialSessionSummary: Codable, Sendable {
     public var status: SessionStatus?
     /// Human-readable description of what the session is currently doing
     public var activity: String?
+    /// Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+    public var origin: SessionOrigin?
     /// Server-owned project for this session
     public var project: ProjectInfo?
     /// The working directories the session's agent has tool access to, as
-    /// maintained by the `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` actions. Directories are equal peers
-    /// except when the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-    /// entry is then a fixed process root). Individual chats MAY restrict to a
-    /// subset via {@link ChatSummary.workingDirectories | their own
-    /// `workingDirectories`}; a chat that sets none operates against this full
-    /// set.
+    /// maintained by working-directory actions. Directories are equal peers except
+    /// when the agent advertises
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+    /// entry is then a fixed process root), or advertises `primaryReplacement`
+    /// (the first entry is a protected, replaceable primary slot). Individual chats
+    /// MAY restrict to a subset via
+    /// {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+    /// chat that sets none operates against this full set.
     public var workingDirectories: [String]?
     /// Lightweight summary of this session's inline annotations channel
     /// (`ahp-session:/<uuid>/annotations`). Surfaced so badge UI can render
@@ -219,6 +243,7 @@ public struct PartialSessionSummary: Codable, Sendable {
         case title
         case status
         case activity
+        case origin
         case project
         case workingDirectories
         case annotations
@@ -234,6 +259,7 @@ public struct PartialSessionSummary: Codable, Sendable {
         title: String? = nil,
         status: SessionStatus? = nil,
         activity: String? = nil,
+        origin: SessionOrigin? = nil,
         project: ProjectInfo? = nil,
         workingDirectories: [String]? = nil,
         annotations: AnnotationsSummary? = nil,
@@ -247,6 +273,7 @@ public struct PartialSessionSummary: Codable, Sendable {
         self.title = title
         self.status = status
         self.activity = activity
+        self.origin = origin
         self.project = project
         self.workingDirectories = workingDirectories
         self.annotations = annotations

@@ -91,13 +91,6 @@ var reducerFixturesSkipList = map[string]string{
 func TestFixtureDrivenReducerParity(t *testing.T) {
 	dir := findFixtureDir(t)
 
-	// Use a deterministic timestamp so modifiedAt matches the TypeScript
-	// reference reducer: Date.now() === 9999, so chat timestamps become
-	// "1970-01-01T00:00:09.999Z".
-	const mockNowMillis int64 = 9999
-	SetNowProvider(func() int64 { return mockNowMillis })
-	t.Cleanup(func() { SetNowProvider(nil) })
-
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +153,10 @@ func TestFixtureDrivenReducerParity(t *testing.T) {
 				runFixture[ahptypes.AnnotationsState](tt, fixture.Initial, fixture.Expected, actions, ApplyActionToAnnotations)
 			case "resourceWatch":
 				runFixture[ahptypes.ResourceWatchState](tt, fixture.Initial, fixture.Expected, actions, ApplyActionToResourceWatch)
+			case "automation":
+				runFixture[ahptypes.AutomationCatalogState](tt, fixture.Initial, fixture.Expected, actions, ApplyActionToAutomation)
+			case "automationRun":
+				runFixture[ahptypes.AutomationRunState](tt, fixture.Initial, fixture.Expected, actions, ApplyActionToAutomationRun)
 			default:
 				tt.Fatalf("unknown reducer kind %q", fixture.Reducer)
 			}

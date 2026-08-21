@@ -88,7 +88,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Protocol versions the client is willing to speak, ordered from most\npreferred to least preferred. Each entry is a [SemVer](https://semver.org)\n`MAJOR.MINOR.PATCH` string (e.g. `\"0.1.0\"`).\n\nThe server selects one entry and returns it as `InitializeResult.protocolVersion`.\nIf the server cannot speak any of the offered versions, it MUST return\nerror code `-32005` (`UnsupportedProtocolVersion`)."
+          "description": "Protocol versions the client is willing to speak, ordered from most\npreferred to least preferred. Each entry is a [SemVer](https://semver.org)\n`MAJOR.MINOR.PATCH` string (e.g. `\"0.1.0\"`).\n\nThe server selects one entry and returns it as `InitializeResult.protocolVersion`.\nIf the server cannot speak any of the offered versions, it MUST return\nerror code `-32005` (`UnsupportedProtocolVersion`) with required\n`UnsupportedProtocolVersionErrorData` containing `supportedVersions`."
         },
         "clientId": {
           "type": "string",
@@ -133,7 +133,7 @@
     },
     "InitializeResult": {
       "type": "object",
-      "description": "Result of the `initialize` command.\n\n`protocolVersion` is the version the server has selected from the client's\n`protocolVersions` list. The client and server MUST use this version for\nthe rest of the connection. If the server cannot speak any of the offered\nversions it MUST return error code `-32005` (`UnsupportedProtocolVersion`)\ninstead of a result.",
+      "description": "Result of the `initialize` command.\n\n`protocolVersion` is the version the server has selected from the client's\n`protocolVersions` list. The client and server MUST use this version for\nthe rest of the connection. If the server cannot speak any of the offered\nversions it MUST return error code `-32005` (`UnsupportedProtocolVersion`)\nwith required `UnsupportedProtocolVersionErrorData` containing\n`supportedVersions`, instead of a result.",
       "properties": {
         "protocolVersion": {
           "type": "string",
@@ -172,6 +172,10 @@
         "telemetry": {
           "$ref": "#/$defs/TelemetryCapabilities",
           "description": "OTLP telemetry channels the host emits, if any. Each populated field is\neither a literal `ahp-otlp:` channel URI or an RFC 6570 URI template a\nclient expands before subscribing (currently only the `logs` channel\ndefines a template variable, `{level}`, for subscriber-side severity\nfiltering). Clients MAY ignore signals they cannot process."
+        },
+        "automations": {
+          "$ref": "#/$defs/AutomationCapabilities",
+          "description": "Host-owned automation support. Presence means clients may subscribe to\n`ahp-automations://` for {@link AutomationCatalogState}; absence means the\nhost does not expose an automation catalogue or automation commands."
         }
       },
       "required": [
@@ -179,6 +183,48 @@
         "serverSeq",
         "snapshots"
       ]
+    },
+    "AutomationCapabilities": {
+      "type": "object",
+      "description": "Automation features supported by this host authority.\n\nThe presence of this object advertises the baseline `ahp-automations://`\ncatalogue. Optional fields describe additional host features and\nrestrictions.\n\nCapabilities describe implementation support.\n{@link AutomationState.operations} remains authoritative for which\ndefinition mutations are currently allowed on a particular automation.",
+      "properties": {
+        "create": {
+          "$ref": "#/$defs/AutomationCreateCapability",
+          "description": "Present when clients may dispatch {@link AutomationCreateRequestedAction}."
+        },
+        "schedules": {
+          "$ref": "#/$defs/AutomationScheduleCapabilities",
+          "description": "Present when definitions may contain {@link AutomationScheduleTrigger | schedule triggers}."
+        },
+        "runCancellation": {
+          "$ref": "#/$defs/AutomationRunCancellationCapability",
+          "description": "Present when clients may request cancellation of `pending` or `running`\nautomation runs."
+        },
+        "runHistoryLimit": {
+          "type": "number",
+          "description": "Maximum terminal entries retained in {@link AutomationState.runs}. Active\nruns are not counted toward the limit. Absence means the retention limit is\nimplementation-defined."
+        }
+      }
+    },
+    "AutomationCreateCapability": {
+      "type": "object",
+      "description": "Presence capability for {@link AutomationCreateRequestedAction |\n`automation/createRequested`}.\n\nThe empty object means \"supported\"; fields are reserved for future\ncreate-specific options.",
+      "properties": {}
+    },
+    "AutomationScheduleCapabilities": {
+      "type": "object",
+      "description": "Host restrictions on portable {@link AutomationSchedule} triggers.\n\nThe cron grammar itself is fixed by AHP. Hosts MUST accept every expression\nin that grammar unless it violates an advertised interval restriction.",
+      "properties": {
+        "minIntervalMinutes": {
+          "type": "number",
+          "description": "Smallest permitted interval between consecutive occurrences produced by\n{@link AutomationSchedule.expression}. Omission means no restriction beyond\nthe cron format's one-minute resolution."
+        }
+      }
+    },
+    "AutomationRunCancellationCapability": {
+      "type": "object",
+      "description": "Presence capability for {@link AutomationRunCancelRequestedAction |\n`automationRun/cancelRequested`}.\n\nThe empty object means \"supported.\" Clients may dispatch the action for\n`pending` or `running` runs; terminal runs cannot be cancelled.",
+      "properties": {}
     },
     "PingParams": {
       "type": "object",
@@ -1023,26 +1069,9 @@
         "items"
       ]
     },
-    "SessionForkSource": {
-      "type": "object",
-      "description": "Creates a new session with the specified agent provider.\n\nIf the session URI already exists, the server MUST return an error with code\n`-32003` (`SessionAlreadyExists`).\n\nAfter creation, the client should subscribe to the session URI to receive state\nupdates. The server also broadcasts a `root/sessionAdded` notification to all\nclients.",
-      "properties": {
-        "session": {
-          "$ref": "#/$defs/URI",
-          "description": "URI of the existing session to fork from"
-        },
-        "turnId": {
-          "type": "string",
-          "description": "Turn ID in the source session; content up to and including this turn's response is copied"
-        }
-      },
-      "required": [
-        "session",
-        "turnId"
-      ]
-    },
     "CreateSessionParams": {
       "type": "object",
+      "description": "Creates a new session with the specified agent provider.\n\nIf the session URI already exists, the server MUST return an error with code\n`-32003` (`SessionAlreadyExists`).\n\nAfter creation, the client should subscribe to the session URI to receive state\nupdates. The server also broadcasts a `root/sessionAdded` notification to all\nclients.",
       "properties": {
         "channel": {
           "$ref": "#/$defs/URI",
@@ -1062,11 +1091,7 @@
           "items": {
             "$ref": "#/$defs/URI"
           },
-          "description": "The working directories the session's agent is granted tool access to.\nA session may span multiple directories; they are equal peers except when\nthe agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} (in which case\nthe first entry is a fixed process root).\n\nA client MUST NOT supply more than one entry unless the agent advertises\n{@link AgentCapabilities.multipleWorkingDirectories}; a server without that\ncapability treats only the first entry as the session's working directory\nand ignores the rest. Dispatch `session/workingDirectorySet` /\n`session/workingDirectoryRemoved` to change the set after the session has\nstarted.\n\nIgnored for forked sessions — a fork inherits its working directories\nfrom the source session identified by `fork`."
-        },
-        "fork": {
-          "$ref": "#/$defs/SessionForkSource",
-          "description": "Fork from an existing session. The new session is populated with content\nfrom the source session up to and including the specified turn's response."
+          "description": "The working directories the session's agent is granted tool access to.\nA session may span multiple directories; they are equal peers except when\nthe agent advertises a protected-primary capability. An\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary | immutable\nprimary} is fixed, while a\n{@link MultipleWorkingDirectoriesCapability.primaryReplacement | replaceable\nprimary} is changed only with `session/workingDirectoryReplaced`.\n\nA client MUST NOT supply more than one entry unless the agent advertises\n{@link AgentCapabilities.multipleWorkingDirectories}; a server without that\ncapability treats only the first entry as the session's working directory\nand ignores the rest. Dispatch working-directory actions to change the set\nafter the session has started."
         },
         "config": {
           "type": "object",
@@ -1498,6 +1523,138 @@
         "channel"
       ]
     },
+    "ListAutomationTriggerDefinitionsParams": {
+      "type": "object",
+      "description": "Discover event-trigger types available for a prospective session template.\n\nHosts may vary definitions by provider, workspace, and session\nconfiguration. Schedule triggers are protocol-defined and therefore do not\nappear in this result. The result describes current authoring and validation\nchoices. Saved {@link AutomationEventTrigger} values retain their selected\nevent descriptors for display but do not establish current availability.",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": [
+            "ahp-root://"
+          ],
+          "description": "Trigger definitions are discovered from the root channel."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Optional JSON-serializable metadata associated with this request.\nReceivers MUST ignore keys they do not understand."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Prospective provider id matching {@link AgentInfo.provider}, or omitted for the host default."
+        },
+        "workingDirectories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "Prospective {@link AutomationSessionTemplate.workingDirectories}."
+        },
+        "sessionConfig": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Prospective resolved {@link AutomationSessionTemplate.config}."
+        }
+      },
+      "required": [
+        "channel"
+      ]
+    },
+    "ListAutomationTriggerDefinitionsResult": {
+      "type": "object",
+      "description": "Host-defined event trigger types available for the supplied context.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationTriggerDefinition"
+          },
+          "description": "Available event trigger definitions."
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "RunAutomationParams": {
+      "type": "object",
+      "description": "Start a manual run of an automation.\n\nManual execution is independent of {@link AutomationDefinition.enabled}.\nThe host persists the run before beginning session side effects.",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": [
+            "ahp-automations://"
+          ],
+          "description": "Manual runs are scoped to the catalogue channel."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Optional JSON-serializable metadata associated with this request.\nReceivers MUST ignore keys they do not understand."
+        },
+        "automation": {
+          "$ref": "#/$defs/URI",
+          "description": "Target {@link AutomationState.resource}."
+        },
+        "requestId": {
+          "type": "string",
+          "description": "Durable client-generated idempotency key. Retrying with the same key and\nautomation MUST return the original run URI rather than create another\nrun."
+        }
+      },
+      "required": [
+        "channel",
+        "automation",
+        "requestId"
+      ]
+    },
+    "RunAutomationResult": {
+      "type": "object",
+      "description": "Result identifying the existing or newly created run.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "Subscribable `ahp-automation-run:` URI matching {@link AutomationRunState.resource}."
+        }
+      },
+      "required": [
+        "resource"
+      ]
+    },
+    "FetchAutomationRunsParams": {
+      "type": "object",
+      "description": "Load one older page into a catalogued automation's run-history state.\n\nThe response only acknowledges the request. The updated full state arrives\nthrough {@link AutomationSetAction | `automation/set`} on the\n`ahp-automations://` channel, keeping all catalogue subscribers synchronized\nthrough the normal action stream.",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": [
+            "ahp-automations://"
+          ],
+          "description": "Run-history loading is scoped to the catalogue channel."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Optional JSON-serializable metadata associated with this request.\nReceivers MUST ignore keys they do not understand."
+        },
+        "automation": {
+          "$ref": "#/$defs/URI",
+          "description": "Target {@link AutomationState.resource}."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Cursor previously received as {@link AutomationState.runsNextCursor}.\nOmit to request the first page not already included by the snapshot."
+        }
+      },
+      "required": [
+        "channel",
+        "automation"
+      ]
+    },
+    "FetchAutomationRunsResult": {
+      "type": "object",
+      "description": "Empty acknowledgement; the updated automation state is delivered by action.",
+      "properties": {}
+    },
     "Icon": {
       "type": "object",
       "description": "An optionally-sized icon that can be displayed in a user interface.",
@@ -1911,6 +2068,12 @@
             },
             {
               "$ref": "#/$defs/ChatState"
+            },
+            {
+              "$ref": "#/$defs/AutomationCatalogState"
+            },
+            {
+              "$ref": "#/$defs/AutomationRunState"
             }
           ],
           "description": "The current state of the resource"
@@ -2020,7 +2183,7 @@
         },
         "multipleWorkingDirectories": {
           "$ref": "#/$defs/MultipleWorkingDirectoriesCapability",
-          "description": "The session's agent can be granted tool access to more than one working\ndirectory. The directories are treated as equal peers except where the\nagent advertises {@link MultipleWorkingDirectoriesCapability.immutablePrimary}\n(some backends pin their first directory as a fixed process root).\n\nWhen absent, clients MUST NOT mutate a session's or chat's working-directory\nset and MUST NOT set more than one entry in\n{@link CreateSessionParams.workingDirectories}."
+          "description": "The session's agent can be granted tool access to more than one working\ndirectory. The directories are treated as equal peers except where the\nagent advertises a protected primary-slot option (some backends pin or\nreplace their first directory as a process root).\n\nWhen absent, clients MUST NOT mutate a session's or chat's working-directory\nset and MUST NOT set more than one entry in\n{@link CreateSessionParams.workingDirectories}."
         }
       }
     },
@@ -2044,7 +2207,11 @@
       "properties": {
         "immutablePrimary": {
           "type": "boolean",
-          "description": "The agent's **first** working directory (index `0` of\n{@link CreateSessionParams.workingDirectories}) is an immutable primary:\nit is fixed for the lifetime of the session — clients MUST NOT remove or\nreorder it. Additional directories after it remain equal peers that can be\nadded and removed freely.\n\nAdvertised by backends whose agent process is rooted at a single directory\nthat cannot change once the session has started (e.g. the SDK's primary\n`workingDirectory`). When absent or `false`, all directories are equal\npeers and any of them may be removed."
+          "description": "The agent's **first** working directory (index `0` of\n{@link CreateSessionParams.workingDirectories}) is an immutable primary:\nits URI is fixed for the lifetime of the session — clients MUST NOT remove,\nreorder, or replace it. Additional directories after it remain equal peers\nthat can be added and removed freely. When\n{@link primaryReplacement} is also `true`, clients that recognize that\ncapability MUST instead treat the primary as protected and replaceable.\n\nAdvertised by backends whose agent process is rooted at a single directory\nthat cannot change once the session has started. A backend MAY also\nadvertise this with {@link primaryReplacement} for compatibility with\nclients that do not recognize the newer capability: those clients retain\nthe safe immutable-primary behavior, while newer clients allow only the\ntargeted replacement action. When both are absent or `false`, all\ndirectories are equal peers."
+        },
+        "primaryReplacement": {
+          "type": "boolean",
+          "description": "The agent's first working-directory slot (index `0`) is a protected primary\nwhose URI can be atomically replaced with\n`session/workingDirectoryReplaced`. Clients MUST NOT remove that slot with\ngeneric membership actions; additional directories remain equal peers.\n\nBackends use this when their cwd-bearing directory can move during a\nsession. It MAY be `true` together with {@link immutablePrimary}; this\npreserves the immutable-primary guarantee for older clients that do not\nrecognize this capability. Clients that recognize this capability MUST\nallow a targeted replacement even when `immutablePrimary` is also `true`."
         }
       }
     },
@@ -2138,6 +2305,28 @@
         "values"
       ]
     },
+    "AutomationSessionOrigin": {
+      "type": "object",
+      "description": "Provenance recorded on a session created for an automation run.\n\nThe links let clients navigate from an ordinary session to the task-level\nrun and its durable definition. The session channel remains authoritative\nfor this session's transcript, tools, confirmations, and changes.",
+      "properties": {
+        "kind": {
+          "const": "automation"
+        },
+        "automation": {
+          "$ref": "#/$defs/URI",
+          "description": "Owning {@link AutomationState.resource}."
+        },
+        "run": {
+          "$ref": "#/$defs/URI",
+          "description": "Owning {@link AutomationRunState.resource}."
+        }
+      },
+      "required": [
+        "kind",
+        "automation",
+        "run"
+      ]
+    },
     "SessionMetadata": {
       "type": "object",
       "description": "Metadata shared between the full {@link SessionState} (delivered when a\nclient subscribes to a session's URI) and the lightweight\n{@link SessionSummary} (carried in the root-channel session catalog).\n\nThese fields describe the session at a glance and appear in both places.\n`SessionState` owns the authoritative values for a subscribed session;\n`SessionSummary` mirrors them into the catalog so clients that only render a\nsession list don't have to subscribe to every session URI. The host keeps\nthe catalog in sync via `root/sessionSummaryChanged`.",
@@ -2158,6 +2347,10 @@
           "type": "string",
           "description": "Human-readable description of what the session is currently doing"
         },
+        "origin": {
+          "$ref": "#/$defs/SessionOrigin",
+          "description": "Durable {@link AutomationSessionOrigin}, when an automation run created this session."
+        },
         "project": {
           "$ref": "#/$defs/ProjectInfo",
           "description": "Server-owned project for this session"
@@ -2167,7 +2360,7 @@
           "items": {
             "$ref": "#/$defs/URI"
           },
-          "description": "The working directories the session's agent has tool access to, as\nmaintained by the `session/workingDirectorySet` /\n`session/workingDirectoryRemoved` actions. Directories are equal peers\nexcept when the agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first\nentry is then a fixed process root). Individual chats MAY restrict to a\nsubset via {@link ChatSummary.workingDirectories | their own\n`workingDirectories`}; a chat that sets none operates against this full\nset."
+          "description": "The working directories the session's agent has tool access to, as\nmaintained by working-directory actions. Directories are equal peers except\nwhen the agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} without\n{@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first\nentry is then a fixed process root), or advertises `primaryReplacement`\n(the first entry is a protected, replaceable primary slot). Individual chats\nMAY restrict to a subset via\n{@link ChatSummary.workingDirectories | their own `workingDirectories`}; a\nchat that sets none operates against this full set."
         },
         "annotations": {
           "$ref": "#/$defs/AnnotationsSummary",
@@ -2200,6 +2393,10 @@
           "type": "string",
           "description": "Human-readable description of what the session is currently doing"
         },
+        "origin": {
+          "$ref": "#/$defs/SessionOrigin",
+          "description": "Durable {@link AutomationSessionOrigin}, when an automation run created this session."
+        },
         "project": {
           "$ref": "#/$defs/ProjectInfo",
           "description": "Server-owned project for this session"
@@ -2209,7 +2406,7 @@
           "items": {
             "$ref": "#/$defs/URI"
           },
-          "description": "The working directories the session's agent has tool access to, as\nmaintained by the `session/workingDirectorySet` /\n`session/workingDirectoryRemoved` actions. Directories are equal peers\nexcept when the agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first\nentry is then a fixed process root). Individual chats MAY restrict to a\nsubset via {@link ChatSummary.workingDirectories | their own\n`workingDirectories`}; a chat that sets none operates against this full\nset."
+          "description": "The working directories the session's agent has tool access to, as\nmaintained by working-directory actions. Directories are equal peers except\nwhen the agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} without\n{@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first\nentry is then a fixed process root), or advertises `primaryReplacement`\n(the first entry is a protected, replaceable primary slot). Individual chats\nMAY restrict to a subset via\n{@link ChatSummary.workingDirectories | their own `workingDirectories`}; a\nchat that sets none operates against this full set."
         },
         "annotations": {
           "$ref": "#/$defs/AnnotationsSummary",
@@ -2421,8 +2618,8 @@
           "description": "The `clientId` expected to execute the tool. Matches the `clientId` of the\ntool call's client {@link ToolCallContributor}."
         },
         "toolCall": {
-          "$ref": "#/$defs/ToolCallState",
-          "description": "The running tool call the session wants the owning client to execute. The\nhost only ever populates this with a {@link ToolCallRunningState} (i.e. a\n{@link ToolCallState} in `running` status)."
+          "$ref": "#/$defs/ToolCallRunningState",
+          "description": "The running tool call the session wants the owning client to execute. The\nhost only ever populates this with a {@link ToolCallRunningState}."
         }
       },
       "required": [
@@ -2504,6 +2701,10 @@
           "type": "string",
           "description": "Human-readable description of what the session is currently doing"
         },
+        "origin": {
+          "$ref": "#/$defs/SessionOrigin",
+          "description": "Durable {@link AutomationSessionOrigin}, when an automation run created this session."
+        },
         "project": {
           "$ref": "#/$defs/ProjectInfo",
           "description": "Server-owned project for this session"
@@ -2513,7 +2714,7 @@
           "items": {
             "$ref": "#/$defs/URI"
           },
-          "description": "The working directories the session's agent has tool access to, as\nmaintained by the `session/workingDirectorySet` /\n`session/workingDirectoryRemoved` actions. Directories are equal peers\nexcept when the agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first\nentry is then a fixed process root). Individual chats MAY restrict to a\nsubset via {@link ChatSummary.workingDirectories | their own\n`workingDirectories`}; a chat that sets none operates against this full\nset."
+          "description": "The working directories the session's agent has tool access to, as\nmaintained by working-directory actions. Directories are equal peers except\nwhen the agent advertises\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary} without\n{@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first\nentry is then a fixed process root), or advertises `primaryReplacement`\n(the first entry is a protected, replaceable primary slot). Individual chats\nMAY restrict to a subset via\n{@link ChatSummary.workingDirectories | their own `workingDirectories`}; a\nchat that sets none operates against this full set."
         },
         "annotations": {
           "$ref": "#/$defs/AnnotationsSummary",
@@ -2957,10 +3158,6 @@
           "additionalProperties": {},
           "description": "Additional provider-specific metadata for this customization.\n\nMirrors the MCP `_meta` convention. Optional and opaque to the\nprotocol; producers and consumers agree on its contents\nout-of-band."
         },
-        "enabled": {
-          "type": "boolean",
-          "description": "Whether this container is currently enabled."
-        },
         "clientId": {
           "type": "string",
           "description": "`clientId` of the client that contributed this container. Absent for\nserver-originated entries."
@@ -2980,8 +3177,7 @@
       "required": [
         "id",
         "uri",
-        "name",
-        "enabled"
+        "name"
       ]
     },
     "PluginCustomization": {
@@ -3016,10 +3212,6 @@
           "additionalProperties": {},
           "description": "Additional provider-specific metadata for this customization.\n\nMirrors the MCP `_meta` convention. Optional and opaque to the\nprotocol; producers and consumers agree on its contents\nout-of-band."
         },
-        "enabled": {
-          "type": "boolean",
-          "description": "Whether this container is currently enabled."
-        },
         "clientId": {
           "type": "string",
           "description": "`clientId` of the client that contributed this container. Absent for\nserver-originated entries."
@@ -3038,6 +3230,13 @@
         "type": {
           "const": "plugin"
         },
+        "enablement": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CustomizationEnablement"
+          },
+          "description": "Explicit enablement decisions. See {@link McpServerCustomization.enablement}."
+        },
         "version": {
           "type": "string",
           "description": "Version of the plugin, sourced from the\n[Open Plugins](https://open-plugins.com/) manifest's optional\n`version` field (semver, e.g. `\"1.2.0\"`). Absent when the manifest\ndeclares no version — the field is optional there — or the source\nhas no version concept. Provenance / display only: the host neither\nparses nor enforces it."
@@ -3047,7 +3246,6 @@
         "id",
         "uri",
         "name",
-        "enabled",
         "type"
       ]
     },
@@ -3083,10 +3281,6 @@
           "additionalProperties": {},
           "description": "Additional provider-specific metadata for this customization.\n\nMirrors the MCP `_meta` convention. Optional and opaque to the\nprotocol; producers and consumers agree on its contents\nout-of-band."
         },
-        "enabled": {
-          "type": "boolean",
-          "description": "Whether this container is currently enabled."
-        },
         "clientId": {
           "type": "string",
           "description": "`clientId` of the client that contributed this container. Absent for\nserver-originated entries."
@@ -3105,6 +3299,13 @@
         "type": {
           "const": "plugin"
         },
+        "enablement": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CustomizationEnablement"
+          },
+          "description": "Explicit enablement decisions. See {@link McpServerCustomization.enablement}."
+        },
         "version": {
           "type": "string",
           "description": "Version of the plugin, sourced from the\n[Open Plugins](https://open-plugins.com/) manifest's optional\n`version` field (semver, e.g. `\"1.2.0\"`). Absent when the manifest\ndeclares no version — the field is optional there — or the source\nhas no version concept. Provenance / display only: the host neither\nparses nor enforces it."
@@ -3112,13 +3313,22 @@
         "nonce": {
           "type": "string",
           "description": "Opaque version token used by the host to detect changes."
+        },
+        "childEnablement": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/CustomizationEnablement"
+            }
+          },
+          "description": "Explicit enablement decisions for children this plugin contributes,\nkeyed by child name (for MCP servers, the server name as it appears in\nthe bundled `.mcp.json`).\n\nBundled children are discovered by the host rather than published by the\nclient, so the client cannot attach `enablement` to them directly. This\ncarries the client's global decision for each one; the host applies it\nunder the child's durable key."
         }
       },
       "required": [
         "id",
         "uri",
         "name",
-        "enabled",
         "type"
       ]
     },
@@ -3154,10 +3364,6 @@
           "additionalProperties": {},
           "description": "Additional provider-specific metadata for this customization.\n\nMirrors the MCP `_meta` convention. Optional and opaque to the\nprotocol; producers and consumers agree on its contents\nout-of-band."
         },
-        "enabled": {
-          "type": "boolean",
-          "description": "Whether this container is currently enabled."
-        },
         "clientId": {
           "type": "string",
           "description": "`clientId` of the client that contributed this container. Absent for\nserver-originated entries."
@@ -3176,6 +3382,10 @@
         "type": {
           "const": "directory"
         },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this container is currently enabled."
+        },
         "contents": {
           "$ref": "#/$defs/ChildCustomizationType",
           "description": "Which child customization type this directory holds."
@@ -3189,15 +3399,15 @@
         "id",
         "uri",
         "name",
-        "enabled",
         "type",
+        "enabled",
         "contents",
         "writable"
       ]
     },
     "ChildCustomizationBase": {
       "type": "object",
-      "description": "Fields shared by the leaf child customizations that live inside a\ncontainer — {@link AgentCustomization}, {@link SkillCustomization},\n{@link PromptCustomization}, {@link RuleCustomization}, and\n{@link HookCustomization}.\n\n{@link McpServerCustomization} is also a child but does not extend this\nbase: it always carries an explicit {@link McpServerCustomization.enabled}\nbecause it can appear as a top-level customization too.",
+      "description": "Fields shared by the leaf child customizations that live inside a\ncontainer — {@link AgentCustomization}, {@link SkillCustomization},\n{@link PromptCustomization}, {@link RuleCustomization}, and\n{@link HookCustomization}.\n\n{@link McpServerCustomization} is also a child but does not extend this\nbase because it can appear as a top-level customization too.",
       "properties": {
         "id": {
           "type": "string",
@@ -3229,7 +3439,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a child is\n`container.enabled && (child.enabled ?? true)`, so a disabled container\ndisables every child regardless of each child's own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
+          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a plugin child is the plugin's derived enabled value and\n`(child.enabled ?? true)`, so a disabled plugin disables every child\nregardless of each child's own flag. A directory child instead uses the\ndirectory's `enabled` value and its own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
         }
       },
       "required": [
@@ -3272,7 +3482,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a child is\n`container.enabled && (child.enabled ?? true)`, so a disabled container\ndisables every child regardless of each child's own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
+          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a plugin child is the plugin's derived enabled value and\n`(child.enabled ?? true)`, so a disabled plugin disables every child\nregardless of each child's own flag. A directory child instead uses the\ndirectory's `enabled` value and its own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
         },
         "type": {
           "const": "agent"
@@ -3342,7 +3552,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a child is\n`container.enabled && (child.enabled ?? true)`, so a disabled container\ndisables every child regardless of each child's own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
+          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a plugin child is the plugin's derived enabled value and\n`(child.enabled ?? true)`, so a disabled plugin disables every child\nregardless of each child's own flag. A directory child instead uses the\ndirectory's `enabled` value and its own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
         },
         "type": {
           "const": "skill"
@@ -3401,7 +3611,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a child is\n`container.enabled && (child.enabled ?? true)`, so a disabled container\ndisables every child regardless of each child's own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
+          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a plugin child is the plugin's derived enabled value and\n`(child.enabled ?? true)`, so a disabled plugin disables every child\nregardless of each child's own flag. A directory child instead uses the\ndirectory's `enabled` value and its own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
         },
         "type": {
           "const": "prompt"
@@ -3452,7 +3662,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a child is\n`container.enabled && (child.enabled ?? true)`, so a disabled container\ndisables every child regardless of each child's own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
+          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a plugin child is the plugin's derived enabled value and\n`(child.enabled ?? true)`, so a disabled plugin disables every child\nregardless of each child's own flag. A directory child instead uses the\ndirectory's `enabled` value and its own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
         },
         "type": {
           "const": "rule"
@@ -3514,7 +3724,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a child is\n`container.enabled && (child.enabled ?? true)`, so a disabled container\ndisables every child regardless of each child's own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
+          "description": "Whether this child is individually enabled. Absent means enabled, so a\nproducer only needs to set it to surface a child that exists but is\nturned off on its own.\n\nThis flag is independent of the parent container's: the **effective**\nenabled state of a plugin child is the plugin's derived enabled value and\n`(child.enabled ?? true)`, so a disabled plugin disables every child\nregardless of each child's own flag. A directory child instead uses the\ndirectory's `enabled` value and its own flag.\n\nA child is turned on or off by id with\n{@link SessionCustomizationToggledAction | `session/customizationToggled`}."
         },
         "type": {
           "const": "hook"
@@ -3562,9 +3772,12 @@
         "type": {
           "const": "mcpServer"
         },
-        "enabled": {
-          "type": "boolean",
-          "description": "Whether this MCP server is currently enabled."
+        "enablement": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CustomizationEnablement"
+          },
+          "description": "Explicit enablement decisions for this customization, one entry per scope\nthat has one. This is a wire contract: producers MUST publish entries\nsorted by descending specificity (Session, Workspace, then Global).\nThe agent host emits at most one Workspace entry, for the session's primary\nworking directory. Consumers MAY treat\n`enablement[0]` as the decisive decision and\n`enablement?.[0]?.enabled ?? true` as the effective enabled value. An\nabsent or empty array means no explicit decision exists, so the\ncustomization is enabled by default.\n\nFlows in both directions. A client publishes this alongside a customization\nto assert its global decision, which is authoritative for the Global scope;\na client always includes its global entry, even when enabled. The host\npublishes the fully resolved set across all scopes, and consumers derive\nthe effective enabled value from that set."
         },
         "state": {
           "$ref": "#/$defs/McpServerState",
@@ -3584,7 +3797,6 @@
         "uri",
         "name",
         "type",
-        "enabled",
         "state"
       ]
     },
@@ -4481,7 +4693,7 @@
     },
     "Message": {
       "type": "object",
-      "description": "A message that initiates or steers a turn. Messages can originate from the\nuser, the agent, a tool, or be system-generated (see {@link MessageOrigin}).\n\nAttachments MAY be referenced inside {@link Message.text} via their\n{@link MessageAttachmentBase.range} field. Attachments without a range are\nstill associated with the message but do not correspond to a specific span\nin the text.",
+      "description": "A message that initiates or steers a turn. Messages can originate from the\nuser, the agent, a tool, an automation, or be system-generated (see\n{@link MessageOrigin}).\n\nAttachments MAY be referenced inside {@link Message.text} via their\n{@link MessageAttachmentBase.range} field. Attachments without a range are\nstill associated with the message but do not correspond to a specific span\nin the text.",
       "properties": {
         "text": {
           "type": "string",
@@ -5885,15 +6097,44 @@
           "$ref": "#/$defs/TerminalClaim",
           "description": "Who currently holds this terminal"
         },
-        "exitCode": {
-          "type": "number",
-          "description": "Process exit code, if the terminal process has exited"
+        "lifecycle": {
+          "$ref": "#/$defs/TerminalLifecycleState",
+          "description": "Current terminal process lifecycle."
         }
       },
       "required": [
         "resource",
         "title",
-        "claim"
+        "claim",
+        "lifecycle"
+      ]
+    },
+    "TerminalRunningLifecycleState": {
+      "type": "object",
+      "description": "A terminal process that is still running.",
+      "properties": {
+        "status": {
+          "const": "running"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "TerminalExitedLifecycleState": {
+      "type": "object",
+      "description": "A terminal process that has exited.",
+      "properties": {
+        "status": {
+          "const": "exited"
+        },
+        "exitCode": {
+          "type": "number",
+          "description": "Process exit code, if the runtime reported one."
+        }
+      },
+      "required": [
+        "status"
       ]
     },
     "TerminalClientClaim": {
@@ -5926,9 +6167,13 @@
           "$ref": "#/$defs/URI",
           "description": "Session URI that claimed the terminal"
         },
+        "chat": {
+          "$ref": "#/$defs/URI",
+          "description": "Chat URI that claimed the terminal."
+        },
         "turnId": {
           "type": "string",
-          "description": "Optional turn identifier within the session"
+          "description": "Optional turn identifier within the chat."
         },
         "toolCallId": {
           "type": "string",
@@ -5937,7 +6182,8 @@
       },
       "required": [
         "kind",
-        "session"
+        "session",
+        "chat"
       ]
     },
     "TerminalState": {
@@ -5967,9 +6213,9 @@
           },
           "description": "Typed content parts, replacing the flat `content: string`.\n\nNaive consumers that only need the raw VT stream can reconstruct it with:\n  `content.map(p => p.type === 'command' ? p.output : p.value).join('')`\n\nConsumers that need command boundaries can filter by part type."
         },
-        "exitCode": {
-          "type": "number",
-          "description": "Process exit code, set when the terminal process exits"
+        "lifecycle": {
+          "$ref": "#/$defs/TerminalLifecycleState",
+          "description": "Current terminal process lifecycle."
         },
         "claim": {
           "$ref": "#/$defs/TerminalClaim",
@@ -5987,6 +6233,7 @@
       "required": [
         "title",
         "content",
+        "lifecycle",
         "claim"
       ]
     },
@@ -6249,17 +6496,38 @@
         "annotations"
       ]
     },
+    "AnnotationOrigin": {
+      "type": "object",
+      "description": "Provenance of the content an annotation is anchored to.",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/URI",
+          "description": "Owning session URI."
+        },
+        "chat": {
+          "$ref": "#/$defs/URI",
+          "description": "Owning chat URI, when the annotation is scoped to a chat."
+        },
+        "turnId": {
+          "type": "string",
+          "description": "Turn identifier within {@link chat}, when the annotation is scoped to a turn."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
     "Annotation": {
       "type": "object",
-      "description": "A conversation anchored to a specific file produced by a specific turn,\noptionally narrowed to a range within that file.\n\n{@link turnId} anchors the annotation to the file versions that turn\nproduced, so a later turn that rewrites the same file does not silently\ninvalidate the annotation's anchor — clients can resolve {@link resource}\nand {@link range} against the turn's changeset. When {@link range} is\nomitted the annotation is anchored to the entire file.\n\nEvery annotation MUST contain at least one {@link AnnotationEntry}. An\n{@link AnnotationsSetAction} that creates an annotation therefore carries\nits mandatory first entry, and removing the last remaining entry collapses\nthe annotation via {@link AnnotationsRemovedAction} rather than leaving an\nempty annotation behind.",
+      "description": "A conversation anchored to a specific file in a session, optionally scoped\nto a chat and turn and narrowed to a range within that file.\n\n{@link origin} identifies the owning session and, when available, the chat\nand turn that produced the file version. When {@link range} is omitted the\nannotation is anchored to the entire file.\n\nEvery annotation MUST contain at least one {@link AnnotationEntry}. An\n{@link AnnotationsSetAction} that creates an annotation therefore carries\nits mandatory first entry, and removing the last remaining entry collapses\nthe annotation via {@link AnnotationsRemovedAction} rather than leaving an\nempty annotation behind.",
       "properties": {
         "id": {
           "type": "string",
           "description": "Stable identifier within the annotations channel. Assigned by the client\nthat dispatches the creating {@link AnnotationsSetAction}."
         },
-        "turnId": {
-          "type": "string",
-          "description": "Turn that produced the file versions this annotation is anchored to.\nMatches a {@link Turn.id} on the owning session."
+        "origin": {
+          "$ref": "#/$defs/AnnotationOrigin",
+          "description": "Provenance of the content this annotation is anchored to."
         },
         "resource": {
           "$ref": "#/$defs/URI",
@@ -6288,7 +6556,7 @@
       },
       "required": [
         "id",
-        "turnId",
+        "origin",
         "resource",
         "resolved",
         "entries"
@@ -6399,6 +6667,555 @@
       "required": [
         "uri",
         "type"
+      ]
+    },
+    "AutomationSchedule": {
+      "type": "object",
+      "description": "A portable recurring schedule evaluated in a named time zone.\n\nThe expression uses exactly five whitespace-separated fields, in this\norder:\n\n| Field | Values |\n| --- | --- |\n| minute | `0`–`59` |\n| hour | `0`–`23` |\n| day of month | `1`–`31` |\n| month | `1`–`12` or `JAN`–`DEC` |\n| day of week | `0`–`7` or `SUN`–`SAT`; both `0` and `7` mean Sunday |\n\nMonth and weekday names are ASCII and case-insensitive. Each field accepts\n`*`, a single value, an inclusive range (`1-5`), a comma-separated list of\nvalues or ranges (`1,3,8-10`), or a step applied to `*` or a range (for\nexample, &#42;/15 or `1-30/2`). A step MUST be a positive integer. AHP does\nnot support seconds, years, macros such as `@daily`, or Quartz extensions\nsuch as `?`, `L`, `W`, and `#`.\n\nMinute, hour, and month must all match. When both day-of-month and\nday-of-week are restricted (not `*`), an occurrence matches when either day\nfield matches, following Unix cron semantics.",
+      "properties": {
+        "expression": {
+          "type": "string",
+          "description": "Five-field AHP cron expression described by {@link AutomationSchedule}."
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "IANA Time Zone Database identifier used to interpret the expression, for\nexample `\"UTC\"` or `\"Europe/Berlin\"`."
+        }
+      },
+      "required": [
+        "expression",
+        "timeZone"
+      ]
+    },
+    "AutomationScheduleTrigger": {
+      "type": "object",
+      "description": "Starts runs from a recurring cron schedule evaluated by the host.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identifier unique and stable within this automation definition. Recorded in\n{@link AutomationTriggeredRunOrigin.triggerId} when this trigger creates a\nrun."
+        },
+        "kind": {
+          "const": "schedule"
+        },
+        "schedule": {
+          "$ref": "#/$defs/AutomationSchedule",
+          "description": "Recurrence and time zone evaluated by the host."
+        },
+        "misfirePolicy": {
+          "$ref": "#/$defs/AutomationMisfirePolicy",
+          "description": "Policy for missed occurrences. Omission is equivalent to\n{@link AutomationMisfirePolicy.RunOnce}."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "schedule"
+      ]
+    },
+    "AutomationEventTrigger": {
+      "type": "object",
+      "description": "Starts runs from events understood by the owning host.\n\nEvent trigger types, events, and configuration are discovered through\n{@link ListAutomationTriggerDefinitionsParams |\nlistAutomationTriggerDefinitions}. The saved trigger includes the matching\nhuman-readable metadata so it remains displayable without repeating\ndiscovery.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identifier unique and stable within this automation definition. Recorded in\n{@link AutomationTriggeredRunOrigin.triggerId} when this trigger creates a\nrun."
+        },
+        "kind": {
+          "const": "event"
+        },
+        "type": {
+          "type": "string",
+          "description": "Matches {@link AutomationTriggerDefinition.type}."
+        },
+        "title": {
+          "type": "string",
+          "description": "Host-normalized human-readable trigger type name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional host-normalized explanation of the trigger source."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationTriggerEventDefinition"
+          },
+          "description": "Selected events for this trigger type.\n\nEvent ids carry the trigger semantics. Titles and descriptions are\nlast-known display metadata and do not indicate current availability."
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Values described by {@link AutomationTriggerDefinition.configSchema}.\nClients MUST preserve unknown entries when editing other fields."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "type",
+        "title",
+        "events"
+      ]
+    },
+    "AutomationTriggerEventDefinition": {
+      "type": "object",
+      "description": "Describes one host-defined trigger event.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable event id."
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable event name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional longer explanation of when this event fires."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "AutomationTriggerDefinition": {
+      "type": "object",
+      "description": "Describes one host-defined event trigger type available for a prospective\nautomation session template.\n\nTrigger definitions are discovery metadata, not durable automation state.\nHosts may return different definitions for different providers, working\ndirectories, or session configuration.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Stable type id stored in {@link AutomationEventTrigger.type}."
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable trigger type name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional longer explanation of the trigger source."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationTriggerEventDefinition"
+          },
+          "description": "Events available for selection. Saved triggers retain their selected event descriptors."
+        },
+        "configSchema": {
+          "$ref": "#/$defs/ConfigSchema",
+          "description": "Optional schema for {@link AutomationEventTrigger.config}."
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "events"
+      ]
+    },
+    "AutomationSessionTemplate": {
+      "type": "object",
+      "description": "Template from which the host creates a fresh session for each automation run.\n\nThe host revalidates every selection when the run starts. Definitions never\ncarry credentials, confirmation decisions, or durable permission grants.",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "Provider id matching {@link AgentInfo.provider}. Omit to use the host's default provider."
+        },
+        "model": {
+          "$ref": "#/$defs/ModelSelection",
+          "description": "Optional model selection resolved when a run starts. Its\n{@link ModelSelection.id} matches a {@link SessionModelInfo.id} advertised\nby the selected provider."
+        },
+        "agent": {
+          "$ref": "#/$defs/AgentSelection",
+          "description": "Optional custom agent selection identified by {@link AgentSelection.uri}."
+        },
+        "workingDirectories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "Ordered working-directory URIs for each created session, equivalent to\n{@link CreateSessionParams.workingDirectories}. Absence means a\nworkspace-less session."
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Session configuration values equivalent to\n{@link CreateSessionParams.config}, normally obtained from\n{@link ResolveSessionConfigResult.values}."
+        }
+      }
+    },
+    "AutomationDefinition": {
+      "type": "object",
+      "description": "Durable, client-editable definition of an automation.\n\nA definition combines the initial automation message, the session template\nused for each run, and zero or more automatic triggers. Run history,\ntimestamps, and currently allowed operations live on\n{@link AutomationState} rather than in the definition.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Human-readable automation name."
+        },
+        "message": {
+          "$ref": "#/$defs/Message",
+          "description": "Initial message sent to every newly created run session. Its\n{@link Message.origin} kind MUST be {@link MessageKind.Automation}."
+        },
+        "session": {
+          "$ref": "#/$defs/AutomationSessionTemplate",
+          "description": "Template used to create fresh sessions for each run."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether automatic triggers may create runs. Manual runs remain available\nwhenever {@link AutomationOperation.Run} is advertised."
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationTrigger"
+          },
+          "description": "Automatic triggers. An empty list means manual-only."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Opaque implementation-defined metadata. Clients MUST preserve unknown\nentries when updating the definition."
+        }
+      },
+      "required": [
+        "title",
+        "message",
+        "session",
+        "enabled",
+        "triggers"
+      ]
+    },
+    "AutomationState": {
+      "type": "object",
+      "description": "Authoritative state of one automation in the\n{@link AutomationCatalogState.automations} catalogue.\n\nThe host owns trigger evaluation, run claims, run retention, and operation\navailability. Clients render this state and submit actions or commands; they\nnever run a fallback scheduler for a host-owned definition.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "Stable `ahp-automation:/<id>` resource identifier."
+        },
+        "definition": {
+          "$ref": "#/$defs/AutomationDefinition",
+          "description": "Current durable definition."
+        },
+        "nextRunAt": {
+          "type": "string",
+          "description": "Earliest schedule occurrence awaiting evaluation, as an ISO 8601 timestamp. It may be in the past while catch-up is pending."
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationRunSummary"
+          },
+          "description": "Newest-first retained run summaries. This is a bounded window; use\n{@link FetchAutomationRunsParams | fetchAutomationRuns} when\n{@link AutomationState.runsNextCursor} is present."
+        },
+        "runsNextCursor": {
+          "type": "string",
+          "description": "Opaque cursor passed as {@link FetchAutomationRunsParams.cursor} for the next older run-history page."
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationOperation"
+          },
+          "description": "Operations currently permitted for this automation."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp in ISO 8601 format."
+        },
+        "modifiedAt": {
+          "type": "string",
+          "description": "Last definition modification timestamp in ISO 8601 format."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Opaque host-defined state metadata."
+        }
+      },
+      "required": [
+        "resource",
+        "definition",
+        "runs",
+        "operations",
+        "createdAt",
+        "modifiedAt"
+      ]
+    },
+    "AutomationCatalogState": {
+      "type": "object",
+      "description": "Authoritative automation catalogue exposed on the `ahp-automations://`\nchannel.\n\nA subscription snapshot contains every automation visible to the client.\nSubsequent {@link AutomationSetAction | `automation/set`} and\n{@link AutomationRemovedAction | `automation/removed`} actions keep the\ncatalogue synchronized and participate in normal reconnect replay.",
+      "properties": {
+        "automations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationState"
+          },
+          "description": "Full automation states keyed by {@link AutomationState.resource}."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Opaque host-defined catalogue metadata."
+        }
+      },
+      "required": [
+        "automations"
+      ]
+    },
+    "AutomationManualRunOrigin": {
+      "type": "object",
+      "description": "Origin recorded for a client-requested manual run.",
+      "properties": {
+        "kind": {
+          "const": "manual"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "AutomationTriggeredRunOrigin": {
+      "type": "object",
+      "description": "Origin recorded for a run created by one of the automation's triggers.",
+      "properties": {
+        "kind": {
+          "const": "trigger"
+        },
+        "triggerId": {
+          "type": "string",
+          "description": "Matches the stable {@link AutomationScheduleTrigger.id} or\n{@link AutomationEventTrigger.id} in the definition."
+        },
+        "scheduledFor": {
+          "type": "string",
+          "description": "Intended schedule occurrence as an ISO 8601 timestamp. Present for\nschedule triggers and normally absent for event triggers."
+        },
+        "catchUp": {
+          "type": "boolean",
+          "description": "`true` when this is a catch-up run created by\n{@link AutomationMisfirePolicy.RunOnce}."
+        },
+        "event": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Host-defined, non-secret event provenance suitable for display or audit.\nThis is descriptive context, not an input that clients replay."
+        }
+      },
+      "required": [
+        "kind",
+        "triggerId"
+      ]
+    },
+    "AutomationPendingRunLifecycle": {
+      "type": "object",
+      "description": "A durable run exists but has not begun external execution.",
+      "properties": {
+        "status": {
+          "const": "pending"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Run creation timestamp in ISO 8601 format."
+        }
+      },
+      "required": [
+        "status",
+        "createdAt"
+      ]
+    },
+    "AutomationRunningRunLifecycle": {
+      "type": "object",
+      "description": "The run is executing linked sessions or awaiting interaction on them.\n\nLinked {@link SessionState.status} and {@link SessionState.inputNeeded}\nremain authoritative for whether user attention or client-side work is\nrequired.",
+      "properties": {
+        "status": {
+          "const": "running"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Run creation timestamp in ISO 8601 format."
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "First execution start timestamp in ISO 8601 format."
+        }
+      },
+      "required": [
+        "status",
+        "createdAt",
+        "startedAt"
+      ]
+    },
+    "AutomationCompletedRunLifecycle": {
+      "type": "object",
+      "description": "Terminal lifecycle for a successfully completed run.",
+      "properties": {
+        "status": {
+          "const": "completed"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Run creation timestamp in ISO 8601 format."
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "First execution start timestamp in ISO 8601 format."
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "Completion timestamp in ISO 8601 format."
+        },
+        "usage": {
+          "$ref": "#/$defs/UsageInfo",
+          "description": "Optional aggregate model usage across all linked sessions."
+        }
+      },
+      "required": [
+        "status",
+        "createdAt",
+        "startedAt",
+        "completedAt"
+      ]
+    },
+    "AutomationFailedRunLifecycle": {
+      "type": "object",
+      "description": "Terminal lifecycle for a run that ended with an error.\n\n`startedAt` is absent when failure occurred before execution began, such as\nsession-template validation or workspace preparation.",
+      "properties": {
+        "status": {
+          "const": "failed"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Run creation timestamp in ISO 8601 format."
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "First execution start timestamp in ISO 8601 format, when execution began."
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "Failure timestamp in ISO 8601 format."
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorInfo",
+          "description": "Stable machine-readable and human-readable failure information."
+        }
+      },
+      "required": [
+        "status",
+        "createdAt",
+        "completedAt",
+        "error"
+      ]
+    },
+    "AutomationCancelledRunLifecycle": {
+      "type": "object",
+      "description": "Terminal lifecycle for a cancelled run.\n\n`startedAt` is absent when cancellation completed while the run was still\npending.",
+      "properties": {
+        "status": {
+          "const": "cancelled"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Run creation timestamp in ISO 8601 format."
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "First execution start timestamp in ISO 8601 format, when execution began."
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "Cancellation completion timestamp in ISO 8601 format."
+        }
+      },
+      "required": [
+        "status",
+        "createdAt",
+        "completedAt"
+      ]
+    },
+    "AutomationRunSummary": {
+      "type": "object",
+      "description": "Lightweight projection of a run retained in its automation's history.\n\nA summary contains enough information to render run history without\nsubscribing to every `ahp-automation-run:` resource.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "Subscribable `ahp-automation-run:` URI matching {@link AutomationRunState.resource}."
+        },
+        "automation": {
+          "$ref": "#/$defs/URI",
+          "description": "Owning `ahp-automation:` URI matching {@link AutomationRunState.automation}."
+        },
+        "origin": {
+          "$ref": "#/$defs/AutomationRunOrigin",
+          "description": "Immutable provenance matching {@link AutomationRunState.origin}."
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/AutomationRunLifecycle",
+          "description": "Current or terminal lifecycle snapshot matching {@link AutomationRunState.lifecycle}."
+        },
+        "primarySession": {
+          "$ref": "#/$defs/URI",
+          "description": "Session matching {@link AutomationRunState.primarySession}, when selected."
+        },
+        "sessionCount": {
+          "type": "number",
+          "description": "Number of entries in {@link AutomationRunState.sessions}."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Opaque host-defined summary metadata."
+        }
+      },
+      "required": [
+        "resource",
+        "automation",
+        "origin",
+        "lifecycle",
+        "sessionCount"
+      ]
+    },
+    "AutomationRunState": {
+      "type": "object",
+      "description": "Authoritative state of one subscribed `ahp-automation-run:` resource.\n\nThe run channel owns task-level lifecycle, provenance, and linked-session\nmembership. Linked session and chat channels remain authoritative for\ntranscripts, tools, interaction requirements, changesets, and per-session\nlifecycle.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "URI of this automation-run channel."
+        },
+        "automation": {
+          "$ref": "#/$defs/URI",
+          "description": "Owning `ahp-automation:` URI matching {@link AutomationState.resource}."
+        },
+        "origin": {
+          "$ref": "#/$defs/AutomationRunOrigin",
+          "description": "Immutable provenance describing how this run was created."
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/AutomationRunLifecycle",
+          "description": "Current or terminal lifecycle."
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "Ordered, unique session URIs belonging to this run, each matching\n{@link SessionState.resource}. Entries may represent retries, parallel\nworkers, or delegated attempts."
+        },
+        "primarySession": {
+          "$ref": "#/$defs/URI",
+          "description": "Member of {@link AutomationRunState.sessions} that the host recommends opening first."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Opaque host-defined run metadata."
+        }
+      },
+      "required": [
+        "resource",
+        "automation",
+        "origin",
+        "lifecycle",
+        "sessions"
       ]
     },
     "ActionOrigin": {
@@ -6820,7 +7637,7 @@
     },
     "SessionWorkingDirectoryRemovedAction": {
       "type": "object",
-      "description": "A working directory was removed from the session's\n{@link SessionState.workingDirectories} set.\n\nRemoves `directory` from the set; a no-op when it is not present. There is no\natomic backend \"remove one\" primitive — a host reconfigures its agent to the\nreduced set — so this action is safe to model as idempotent. A host MAY\ndecline to apply the removal (e.g. an immutable primary directory, see\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary}); it then leaves\nthe set unchanged.",
+      "description": "A working directory was removed from the session's\n{@link SessionState.workingDirectories} set.\n\nRemoves `directory` from the set; a no-op when it is not present. There is no\natomic backend \"remove one\" primitive — a host reconfigures its agent to the\nreduced set — so this action is safe to model as idempotent. A host MAY\ndecline to apply the removal (e.g. an immutable primary directory, see\n{@link MultipleWorkingDirectoriesCapability.immutablePrimary}); it then leaves\nthe set unchanged. When the agent advertises\n{@link MultipleWorkingDirectoriesCapability.primaryReplacement}, clients MUST\nNOT use this generic membership action to remove index `0`; the host MUST\nreject such a removal, leaving the protected slot intact.",
       "properties": {
         "type": {
           "const": "session/workingDirectoryRemoved"
@@ -6833,6 +7650,28 @@
       "required": [
         "type",
         "directory"
+      ]
+    },
+    "SessionWorkingDirectoryReplacedAction": {
+      "type": "object",
+      "description": "Atomically replaces one of the session's working directories.\n\nThis is a targeted compare-and-swap: the reducer is a no-op when\n{@link SessionState.workingDirectories} does not contain `directory`.\nOtherwise it replaces that entry with `replacement` and deduplicates the\nresult, preserving every other directory's relative order. When\n`replacement` occurs after the target, it moves to the target's position;\nfor example, `[A, B, C]` with `B → C` becomes `[A, C]`. When it occurs\nbefore the target, it retains its earlier position and the target is removed;\n`[A, B, C]` with `C → A` becomes `[A, B]`.\n\nOnly valid when the agent advertises\n{@link AgentCapabilities.multipleWorkingDirectories}. Replacing index `0`\nadditionally requires\n{@link MultipleWorkingDirectoriesCapability.primaryReplacement}; clients\nMUST NOT target an immutable primary. The host MUST validate and apply its\nbackend side effect before broadcasting an accepted action, or reject it.",
+      "properties": {
+        "type": {
+          "const": "session/workingDirectoryReplaced"
+        },
+        "directory": {
+          "$ref": "#/$defs/URI",
+          "description": "URI of the existing entry to replace."
+        },
+        "replacement": {
+          "$ref": "#/$defs/URI",
+          "description": "URI to place in the replaced entry's position."
+        }
+      },
+      "required": [
+        "type",
+        "directory",
+        "replacement"
       ]
     },
     "SessionInputNeededSetAction": {
@@ -6891,24 +7730,27 @@
     },
     "SessionCustomizationToggledAction": {
       "type": "object",
-      "description": "A client toggled a customization on or off.\n\nMatches `id` against every top-level customization first — a plugin or\ndirectory container, or a bare top-level MCP server — then against the\nchildren inside each container (a skill, agent, or other entry), and\nsets the matched entry's `enabled` flag. Disabling a container still\ndisables all of its children — the effective state of a child is\n`container.enabled && (child.enabled ?? true)` — so toggling a child\nonly matters while its container is enabled. Is a no-op when no\ncustomization has the given `id`.",
+      "description": "A client updated a customization's enablement decisions.\n\nMatches `id` against every top-level customization first — a plugin or\ndirectory container, or a bare top-level MCP server — then against the\nchildren inside each container (a skill, agent, or other entry). Plugins\nand MCP servers retain the matched entry's explicit decisions; other\nentries update their `enabled` flag. Disabling a plugin still disables all\nof its children — the effective state of a plugin child is the plugin's\nderived enabled value and `(child.enabled ?? true)` — so toggling a child\nonly matters while its plugin is enabled. Is a no-op when no\ncustomization has the given `id`.\n\nThe `enablement` array completely replaces all explicit decisions. A caller\nchanging one scope must include every decision it intends to preserve.",
       "properties": {
         "type": {
           "const": "session/customizationToggled"
         },
         "id": {
           "type": "string",
-          "description": "The id of the container or child to toggle."
+          "description": "The id of the container or child to update."
         },
-        "enabled": {
-          "type": "boolean",
-          "description": "Whether to enable or disable the targeted customization."
+        "enablement": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CustomizationEnablement"
+          },
+          "description": "Explicit enablement decisions, replacing the previous list entirely."
         }
       },
       "required": [
         "type",
         "id",
-        "enabled"
+        "enablement"
       ]
     },
     "SessionCustomizationUpdatedAction": {
@@ -7105,7 +7947,7 @@
     },
     "ChatDeltaAction": {
       "type": "object",
-      "description": "Streaming text chunk from the assistant, appended to a specific response part.\n\nThe server MUST first emit a `chat/responsePart` to create the target\npart (markdown or reasoning), then use this action to append text to it.",
+      "description": "Streaming text chunk from the assistant, appended to a specific response part.\n\nThe server MUST first emit a `chat/responsePart` to create the target\nmarkdown part, then use this action to append text to it.",
       "properties": {
         "type": {
           "const": "chat/delta"
@@ -8293,10 +9135,6 @@
             "$ref": "#/$defs/ChangesetOperation"
           },
           "description": "Full replacement operation list. Omit when operations are unchanged."
-        },
-        "error": {
-          "$ref": "#/$defs/ErrorInfo",
-          "description": "Error information, if the changeset content change failed."
         }
       },
       "required": [
@@ -8389,9 +9227,9 @@
           "type": "string",
           "description": "The {@link Annotation.id} of the annotation to update."
         },
-        "turnId": {
-          "type": "string",
-          "description": "Re-anchors the annotation to the file versions this turn produced.\nMatches a {@link Turn.id} on the owning session. Omit to leave the\ncurrent {@link Annotation.turnId} unchanged."
+        "origin": {
+          "$ref": "#/$defs/AnnotationOrigin",
+          "description": "Replaces the annotation's provenance. Omit to leave it unchanged."
         },
         "resource": {
           "$ref": "#/$defs/URI",
@@ -8500,6 +9338,197 @@
         "changes"
       ]
     },
+    "AutomationDefinitionPatch": {
+      "type": "object",
+      "description": "Partial replacement of editable {@link AutomationDefinition} fields.\n\nOmitted fields are unchanged. Supplied arrays and objects replace their\ncorresponding values in full; they are not merged recursively.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Replacement {@link AutomationDefinition.title}."
+        },
+        "message": {
+          "$ref": "#/$defs/Message",
+          "description": "Replacement {@link AutomationDefinition.message}."
+        },
+        "session": {
+          "$ref": "#/$defs/AutomationSessionTemplate",
+          "description": "Replacement {@link AutomationDefinition.session}. The host revalidates\naffected event triggers when their discovery context changes."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Replacement {@link AutomationDefinition.enabled}."
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AutomationTrigger"
+          },
+          "description": "Complete replacement {@link AutomationDefinition.triggers}. The host\nvalidates event ids and normalizes event-trigger titles and descriptions."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Complete replacement {@link AutomationDefinition._meta}."
+        }
+      }
+    },
+    "AutomationCreateRequestedAction": {
+      "type": "object",
+      "description": "Ask the host to create a durable automation at a client-chosen resource.\n\nClients may dispatch this action only when the host advertises its `create`\nautomation capability. {@link AutomationCreateRequestedAction.resource |\n`resource`} MUST use the `ahp-automation:` scheme and MUST NOT already\nidentify an unrelated automation.\n\nThis side-effect request leaves optimistic catalogue state unchanged. The\nhost validates trigger ids and configuration, normalizes event-trigger\ntitles and descriptions, persists the definition, then publishes the\nauthoritative result with {@link AutomationSetAction | `automation/set`}.\nRejections leave the catalogue unchanged.",
+      "properties": {
+        "type": {
+          "const": "automation/createRequested"
+        },
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "Client-chosen `ahp-automation:` URI that becomes {@link AutomationState.resource}."
+        },
+        "definition": {
+          "$ref": "#/$defs/AutomationDefinition",
+          "description": "Complete initial {@link AutomationState.definition}."
+        }
+      },
+      "required": [
+        "type",
+        "resource",
+        "definition"
+      ]
+    },
+    "AutomationUpdateRequestedAction": {
+      "type": "object",
+      "description": "Ask the host to update editable fields of an existing automation.\n\nClients may dispatch this action only while the target advertises\n{@link AutomationOperation.Update}. The host revalidates that operation and\nthe client's authorization.\n\nThis side-effect request leaves optimistic catalogue state unchanged. The\nhost applies accepted patches to its current authoritative definition in\naction order, revalidates and normalizes affected event triggers, then\npublishes the result with\n{@link AutomationSetAction | `automation/set`}. Omitted fields remain\nunchanged; when accepted actions replace the same field, the later action in\nserver order wins.",
+      "properties": {
+        "type": {
+          "const": "automation/updateRequested"
+        },
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "Target {@link AutomationState.resource}."
+        },
+        "changes": {
+          "$ref": "#/$defs/AutomationDefinitionPatch",
+          "description": "Editable {@link AutomationDefinition} fields to replace."
+        }
+      },
+      "required": [
+        "type",
+        "resource",
+        "changes"
+      ]
+    },
+    "AutomationSetAction": {
+      "type": "object",
+      "description": "Add or replace one full automation state in\n{@link AutomationCatalogState.automations}.\n\nExisting entries are matched by {@link AutomationState.resource} and\nreplaced in place. A previously unseen resource is appended.",
+      "properties": {
+        "type": {
+          "const": "automation/set"
+        },
+        "automation": {
+          "$ref": "#/$defs/AutomationState",
+          "description": "Full new or replacement automation state."
+        }
+      },
+      "required": [
+        "type",
+        "automation"
+      ]
+    },
+    "AutomationRemovedAction": {
+      "type": "object",
+      "description": "Remove one automation from {@link AutomationCatalogState.automations}.\n\nClients may dispatch this action only while the target advertises\n{@link AutomationOperation.Remove}. The host revalidates that operation\nbefore permanently deleting the automation. A rejected action leaves the\nauthoritative catalogue and durable definition unchanged.\n\nRemoving an unknown resource is a no-op.",
+      "properties": {
+        "type": {
+          "const": "automation/removed"
+        },
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "{@link AutomationState.resource} to remove."
+        }
+      },
+      "required": [
+        "type",
+        "resource"
+      ]
+    },
+    "AutomationRunLifecycleChangedAction": {
+      "type": "object",
+      "description": "Replace the run lifecycle.\n\nThe host dispatches this action for every lifecycle transition.",
+      "properties": {
+        "type": {
+          "const": "automationRun/lifecycleChanged"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/AutomationRunLifecycle",
+          "description": "Complete replacement {@link AutomationRunState.lifecycle}."
+        }
+      },
+      "required": [
+        "type",
+        "lifecycle"
+      ]
+    },
+    "AutomationRunSessionSetAction": {
+      "type": "object",
+      "description": "Add a session to {@link AutomationRunState.sessions}.\n\nSession URIs are unique. Setting an existing URI is a no-op.",
+      "properties": {
+        "type": {
+          "const": "automationRun/sessionSet"
+        },
+        "session": {
+          "$ref": "#/$defs/URI",
+          "description": "Session URI to append to {@link AutomationRunState.sessions} when not already linked."
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    "AutomationRunSessionRemovedAction": {
+      "type": "object",
+      "description": "Remove a linked session from the run.\n\nRemoving the current primary session also clears\n{@link AutomationRunState.primarySession}. An unknown URI is a no-op.",
+      "properties": {
+        "type": {
+          "const": "automationRun/sessionRemoved"
+        },
+        "session": {
+          "$ref": "#/$defs/URI",
+          "description": "Entry in {@link AutomationRunState.sessions} to remove."
+        }
+      },
+      "required": [
+        "type",
+        "session"
+      ]
+    },
+    "AutomationRunPrimarySessionChangedAction": {
+      "type": "object",
+      "description": "Select or clear the session clients should open first for this run.",
+      "properties": {
+        "type": {
+          "const": "automationRun/primarySessionChanged"
+        },
+        "primarySession": {
+          "$ref": "#/$defs/URI",
+          "description": "New {@link AutomationRunState.primarySession}, or omitted to clear the selection."
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "AutomationRunCancelRequestedAction": {
+      "type": "object",
+      "description": "Ask the host to cancel this run.\n\nThis is the only client-dispatchable automation-run action. It is a\nside-effect request and deliberately leaves optimistic state unchanged. The\nclient may dispatch it only when the host advertises its `runCancellation`\ncapability and the current lifecycle is `pending` or `running`. The host\nrevalidates that the run is non-terminal. The authoritative outcome arrives\nlater through\n{@link AutomationRunLifecycleChangedAction}: cancellation may transition to\n`cancelled`, or the run may complete or fail before cancellation takes\neffect.",
+      "properties": {
+        "type": {
+          "const": "automationRun/cancelRequested"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
     "URI": {
       "type": "string",
       "description": "A URI string (e.g. `ahp-root://`, `ahp-session:/<uuid>`, or `ahp-chat:/<uuid>`)."
@@ -8553,6 +9582,9 @@
         },
         {
           "$ref": "#/$defs/SessionWorkingDirectoryRemovedAction"
+        },
+        {
+          "$ref": "#/$defs/SessionWorkingDirectoryReplacedAction"
         },
         {
           "$ref": "#/$defs/SessionInputNeededSetAction"
@@ -8763,6 +9795,33 @@
         },
         {
           "$ref": "#/$defs/ResourceWatchChangedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationCreateRequestedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationUpdateRequestedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationSetAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationRemovedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationRunLifecycleChangedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationRunSessionSetAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationRunSessionRemovedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationRunPrimarySessionChangedAction"
+        },
+        {
+          "$ref": "#/$defs/AutomationRunCancelRequestedAction"
         }
       ],
       "description": "Discriminated union of all state actions."
@@ -8966,11 +10025,15 @@
       "type": "number",
       "description": "Bitset of summary-level session status flags.\n\nUse bitwise checks instead of equality for non-terminal activity. For example,\n`status & SessionStatus.InProgress` matches both ordinary in-progress turns\nand turns that are paused waiting for input."
     },
+    "SessionOrigin": {
+      "$ref": "#/$defs/AutomationSessionOrigin",
+      "description": "Durable provenance for sessions created by a higher-level AHP workflow."
+    },
     "SessionLifecycle": {
       "enum": [
         "creating",
         "ready",
-        "creationFailed"
+        "failed"
       ],
       "type": "string",
       "description": "Session initialization state."
@@ -9002,32 +10065,6 @@
         }
       ],
       "description": "The two tool-call states that block on a client confirmation: parameter\nconfirmation before execution ({@link ToolCallPendingConfirmationState}) and\nresult confirmation after execution\n({@link ToolCallPendingResultConfirmationState}).\n\n{@link ToolCallAuthRequiredState} is intentionally **not** part of this\nunion: it doesn't block on a `chat/toolCallConfirmed`-style client\ndecision, it blocks on the client completing an OAuth flow and calling\n`authenticate`. See {@link SessionToolAuthenticationRequest} for its\nsession-level surfacing.\n\nSurfaced at the session level by {@link SessionToolConfirmationRequest}."
-    },
-    "ToolCallState": {
-      "oneOf": [
-        {
-          "$ref": "#/$defs/ToolCallStreamingState"
-        },
-        {
-          "$ref": "#/$defs/ToolCallPendingConfirmationState"
-        },
-        {
-          "$ref": "#/$defs/ToolCallRunningState"
-        },
-        {
-          "$ref": "#/$defs/ToolCallAuthRequiredState"
-        },
-        {
-          "$ref": "#/$defs/ToolCallPendingResultConfirmationState"
-        },
-        {
-          "$ref": "#/$defs/ToolCallCompletedState"
-        },
-        {
-          "$ref": "#/$defs/ToolCallCancelledState"
-        }
-      ],
-      "description": "Discriminated union of all tool call lifecycle states.\n\nSee the [state model guide](/guide/state-model.html#tool-call-lifecycle)\nfor the full state machine diagram."
     },
     "CustomizationLoadState": {
       "oneOf": [
@@ -9068,6 +10105,60 @@
         }
       ],
       "description": "Child customizations that live inside a {@link PluginCustomization} or\n{@link DirectoryCustomization}."
+    },
+    "CustomizationEnablement": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "global"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "enabled"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "workspace"
+            },
+            "uri": {
+              "$ref": "#/$defs/URI"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "uri",
+            "enabled"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "session"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "enabled"
+          ]
+        }
+      ],
+      "description": "A single explicit enablement decision."
     },
     "ChildCustomizationType": {
       "oneOf": [
@@ -9295,10 +10386,37 @@
         "user",
         "agent",
         "tool",
+        "automation",
         "systemNotification"
       ],
       "type": "string",
       "description": "Discriminant for {@link MessageOrigin} — identifies who produced a message."
+    },
+    "ToolCallState": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ToolCallStreamingState"
+        },
+        {
+          "$ref": "#/$defs/ToolCallPendingConfirmationState"
+        },
+        {
+          "$ref": "#/$defs/ToolCallRunningState"
+        },
+        {
+          "$ref": "#/$defs/ToolCallAuthRequiredState"
+        },
+        {
+          "$ref": "#/$defs/ToolCallPendingResultConfirmationState"
+        },
+        {
+          "$ref": "#/$defs/ToolCallCompletedState"
+        },
+        {
+          "$ref": "#/$defs/ToolCallCancelledState"
+        }
+      ],
+      "description": "Discriminated union of all tool call lifecycle states.\n\nSee the [state model guide](/guide/state-model.html#tool-call-lifecycle)\nfor the full state machine diagram."
     },
     "ChatInputResponseKind": {
       "enum": [
@@ -9396,6 +10514,17 @@
       "type": "string",
       "description": "Why a tool call was cancelled."
     },
+    "TerminalLifecycleState": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TerminalRunningLifecycleState"
+        },
+        {
+          "$ref": "#/$defs/TerminalExitedLifecycleState"
+        }
+      ],
+      "description": "Current lifecycle of a terminal process."
+    },
     "TerminalContentPart": {
       "oneOf": [
         {
@@ -9443,6 +10572,65 @@
       ],
       "type": "string",
       "description": "Discriminant for {@link ResourceChange.type}."
+    },
+    "AutomationMisfirePolicy": {
+      "enum": [
+        "skip",
+        "runOnce"
+      ],
+      "type": "string",
+      "description": "How a host handles schedule occurrences missed while automatic execution was\nunavailable."
+    },
+    "AutomationTrigger": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AutomationScheduleTrigger"
+        },
+        {
+          "$ref": "#/$defs/AutomationEventTrigger"
+        }
+      ],
+      "description": "An automatic trigger that can create runs for an enabled automation.\n\nManual execution is not represented as a trigger. An empty trigger list\ntherefore means the automation is manual-only."
+    },
+    "AutomationOperation": {
+      "enum": [
+        "update",
+        "remove",
+        "run"
+      ],
+      "type": "string",
+      "description": "Operations the host currently permits for an automation.\n\nThe list on {@link AutomationState.operations} is authoritative and may\nchange over time. Clients MUST NOT infer permission from capabilities alone:\ncapabilities describe what the host implementation can support, while\noperations describe what is allowed for this particular automation now."
+    },
+    "AutomationRunOrigin": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AutomationManualRunOrigin"
+        },
+        {
+          "$ref": "#/$defs/AutomationTriggeredRunOrigin"
+        }
+      ],
+      "description": "Immutable provenance describing why a run was created."
+    },
+    "AutomationRunLifecycle": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AutomationPendingRunLifecycle"
+        },
+        {
+          "$ref": "#/$defs/AutomationRunningRunLifecycle"
+        },
+        {
+          "$ref": "#/$defs/AutomationCompletedRunLifecycle"
+        },
+        {
+          "$ref": "#/$defs/AutomationFailedRunLifecycle"
+        },
+        {
+          "$ref": "#/$defs/AutomationCancelledRunLifecycle"
+        }
+      ],
+      "description": "Discriminated lifecycle of an automation run."
     },
     "PendingMessageKind": {
       "enum": [

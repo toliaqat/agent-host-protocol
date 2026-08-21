@@ -3,19 +3,14 @@
 
 import Foundation
 
-// MARK: - Timestamp Provider
-
-/// Injectable timestamp provider for testing. Returns epoch milliseconds.
-public var currentTimestampProvider: () -> Int = {
-    Int(Date().timeIntervalSince1970 * 1000)
-}
-
 private let iso8601TimestampFormatter: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     formatter.timeZone = TimeZone(secondsFromGMT: 0)
     return formatter
 }()
+
+private let iso8601TimestampParser = ISO8601DateFormatter()
 
 // MARK: - Status Bitset Helpers
 
@@ -133,7 +128,7 @@ public func chatReducer(state: ChatState, action: StateAction) -> ChatState {
 
     case .chatTurnStarted(let a):
         var next = state
-        next.modifiedAt = currentTimestamp()
+        next.modifiedAt = a.startedAt
         next.activeTurn = ActiveTurn(
             id: a.turnId,
             startedAt: a.startedAt,
@@ -568,7 +563,6 @@ public func chatReducer(state: ChatState, action: StateAction) -> ChatState {
         }
         next.activeTurn = nil
         next.status = chatSummaryStatus(next)
-        next.modifiedAt = currentTimestamp()
         return next
 
     case .chatTurnsLoaded(let a):
@@ -605,7 +599,6 @@ public func chatReducer(state: ChatState, action: StateAction) -> ChatState {
         activeTurn.responseParts[idx] = .inputRequest(part)
         var next = state
         next.activeTurn = activeTurn
-        next.modifiedAt = currentTimestamp()
         return next
 
     case .chatInputCompleted(let a):
@@ -629,7 +622,6 @@ public func chatReducer(state: ChatState, action: StateAction) -> ChatState {
         var next = state
         next.activeTurn = activeTurn
         next.status = chatSummaryStatus(next)
-        next.modifiedAt = currentTimestamp()
         return next
 
     // ── Pending Messages ──────────────────────────────────────────────────
@@ -705,7 +697,7 @@ public func sessionReducer(state: SessionState, action: StateAction) -> SessionS
 
     case .sessionCreationFailed(let a):
         var next = state
-        next.lifecycle = .creationFailed
+        next.lifecycle = .failed
         next.creationError = a.error
         return next
 
@@ -813,6 +805,22 @@ public func sessionReducer(state: SessionState, action: StateAction) -> SessionS
         next.workingDirectories?.remove(at: idx)
         return next
 
+    case .sessionWorkingDirectoryReplaced(let a):
+        guard let directories = state.workingDirectories,
+              let idx = directories.firstIndex(of: a.directory) else { return state }
+        var next = state
+        if let replacementIdx = directories.firstIndex(of: a.replacement), replacementIdx < idx {
+            next.workingDirectories = directories.enumerated().compactMap { index, directory in
+                index == idx ? nil : directory
+            }
+        } else {
+            next.workingDirectories = directories.enumerated().compactMap { index, directory in
+                if index == idx { return a.replacement }
+                return directory == a.replacement ? nil : directory
+            }
+        }
+        return next
+
     case .sessionInputNeededSet(let a):
         guard let id = sessionInputRequestID(a.request) else { return state }
         var next = state
@@ -844,7 +852,7 @@ public func sessionReducer(state: SessionState, action: StateAction) -> SessionS
 
     case .sessionCustomizationToggled(let a):
         guard var list = state.customizations else { return state }
-        guard toggleCustomization(in: &list, id: a.id, enabled: a.enabled) else { return state }
+        guard toggleCustomization(in: &list, id: a.id, enablement: a.enablement) else { return state }
         var next = state
         next.customizations = list
         return next
@@ -928,6 +936,7 @@ public let clientDispatchableActions: Set<String> = [
     "session/mcpServerStopRequested",
     "session/isReadChanged",
     "session/isArchivedChanged",
+    "automationRun/cancelRequested",
 ]
 
 /// Checks whether an action may be dispatched by a client.
@@ -944,7 +953,8 @@ public func isClientDispatchable(_ action: StateAction) -> Bool {
          .sessionCustomizationToggled,
          .sessionMcpServerStartRequested, .sessionMcpServerStopRequested,
          .sessionIsReadChanged,
-         .sessionIsArchivedChanged:
+         .sessionIsArchivedChanged,
+         .automationRunCancelRequested:
         return true
     default:
         return false
@@ -953,9 +963,14 @@ public func isClientDispatchable(_ action: StateAction) -> Bool {
 
 // MARK: - Helpers
 
-private func currentTimestamp() -> String {
-    let date = Date(timeIntervalSince1970: Double(currentTimestampProvider()) / 1000)
-    return iso8601TimestampFormatter.string(from: date)
+private func addMillisecondsToTimestamp(_ timestamp: String, _ duration: Int) -> String {
+    guard let start = iso8601TimestampFormatter.date(from: timestamp)
+        ?? iso8601TimestampParser.date(from: timestamp) else {
+        preconditionFailure("Invalid ISO 8601 timestamp: \(timestamp)")
+    }
+    return iso8601TimestampFormatter.string(
+        from: start.addingTimeInterval(Double(duration) / 1_000)
+    )
 }
 
 private func updateMcpServerCustomizationState(
@@ -1066,7 +1081,6 @@ private func upsertInputRequest(state: ChatState, request: ChatInputRequest) -> 
     var next = state
     next.activeTurn = activeTurn
     next.status = withStatusFlag(chatSummaryStatus(next), .isRead, false)
-    next.modifiedAt = currentTimestamp()
     return next
 }
 
@@ -1144,7 +1158,7 @@ private func endTurn(
     next.turns.append(turn)
     next.activeTurn = nil
     next.status = chatSummaryStatus(next, terminalStatus: terminalStatus)
-    next.modifiedAt = currentTimestamp()
+    next.modifiedAt = addMillisecondsToTimestamp(activeTurn.startedAt, turn.duration ?? 0)
     return next
 }
 
@@ -1253,7 +1267,10 @@ public func terminalReducer(state: TerminalState, action: StateAction) -> Termin
 
     case .terminalExited(let a):
         var next = state
-        next.exitCode = a.exitCode
+        next.lifecycle = .exited(TerminalExitedLifecycleState(
+            status: .exited,
+            exitCode: a.exitCode
+        ))
         return next
 
     case .terminalCleared:
@@ -1353,7 +1370,6 @@ public func changesetReducer(state: ChangesetState, action: StateAction) -> Chan
         if let operations = a.operations {
             next.operations = operations
         }
-        next.error = a.error
         return next
 
     case .changesetOperationsChanged(let a):
@@ -1413,7 +1429,7 @@ public func annotationsReducer(state: AnnotationsState, action: StateAction) -> 
         }
         var next = state
         var annotation = next.annotations[idx]
-        if let turnId = a.turnId { annotation.turnId = turnId }
+        if let origin = a.origin { annotation.origin = origin }
         if let resource = a.resource { annotation.resource = resource }
         if let range = a.range { annotation.range = range }
         if let resolved = a.resolved { annotation.resolved = resolved }
@@ -1474,4 +1490,52 @@ public func resourceWatchReducer(state: ResourceWatchState, action: StateAction)
     default:
         return state
     }
+}
+
+/// Pure reducer for automation catalogue state.
+public func automationReducer(state: AutomationCatalogState, action: StateAction) -> AutomationCatalogState {
+    var next = state
+    switch action {
+    case .automationCreateRequested, .automationUpdateRequested:
+        return state
+    case .automationSet(let value):
+        if let index = next.automations.firstIndex(where: { $0.resource == value.automation.resource }) {
+            next.automations[index] = value.automation
+        } else {
+            next.automations.append(value.automation)
+        }
+    case .automationRemoved(let value):
+        guard let index = next.automations.firstIndex(where: { $0.resource == value.resource }) else {
+            return state
+        }
+        next.automations.remove(at: index)
+    default:
+        return state
+    }
+    return next
+}
+
+/// Pure reducer for automation-run state.
+public func automationRunReducer(state: AutomationRunState, action: StateAction) -> AutomationRunState {
+    var next = state
+    switch action {
+    case .automationRunLifecycleChanged(let value):
+        next.lifecycle = value.lifecycle
+    case .automationRunSessionSet(let value):
+        guard !next.sessions.contains(value.session) else { return state }
+        next.sessions.append(value.session)
+    case .automationRunSessionRemoved(let value):
+        guard let index = next.sessions.firstIndex(of: value.session) else { return state }
+        next.sessions.remove(at: index)
+        if next.primarySession == value.session {
+            next.primarySession = nil
+        }
+    case .automationRunPrimarySessionChanged(let value):
+        next.primarySession = value.primarySession
+    case .automationRunCancelRequested:
+        return state
+    default:
+        return state
+    }
+    return next
 }

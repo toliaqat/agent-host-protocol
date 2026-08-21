@@ -56,10 +56,33 @@ public enum PendingMessageKind: String, Codable, Sendable {
 }
 
 /// Session initialization state.
-public enum SessionLifecycle: String, Codable, Sendable {
-    case creating = "creating"
-    case ready = "ready"
-    case creationFailed = "creationFailed"
+public enum SessionLifecycle: Codable, Sendable, Equatable {
+    case creating
+    case ready
+    case failed
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "creating": self = .creating
+        case "ready": self = .ready
+        case "failed": self = .failed
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .creating: try container.encode("creating")
+        case .ready: try container.encode("ready")
+        case .failed: try container.encode("failed")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Bitset of summary-level session status flags.
@@ -86,15 +109,40 @@ public struct SessionStatus: OptionSet, Codable, Sendable, Hashable {
 }
 
 /// Discriminant for {@link ChatOrigin} — how a chat came into existence.
-public enum ChatOriginKind: String, Codable, Sendable {
+public enum ChatOriginKind: Codable, Sendable, Equatable {
     /// User created the chat explicitly (e.g. via the host UI).
-    case user = "user"
+    case user
     /// Forked from an existing chat at a specific turn.
-    case fork = "fork"
+    case fork
     /// Created as an independent side conversation from a specific turn.
-    case sideChat = "sideChat"
+    case sideChat
     /// Spawned by a tool call running in another chat (e.g. a sub-agent delegation).
-    case tool = "tool"
+    case tool
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "user": self = .user
+        case "fork": self = .fork
+        case "sideChat": self = .sideChat
+        case "tool": self = .tool
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .user: try container.encode("user")
+        case .fork: try container.encode("fork")
+        case .sideChat: try container.encode("sideChat")
+        case .tool: try container.encode("tool")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// How a user can interact with a chat.
@@ -124,22 +172,78 @@ public enum ChatInputAnswerState: String, Codable, Sendable {
 }
 
 /// Answer value kind.
-public enum ChatInputAnswerValueKind: String, Codable, Sendable {
-    case text = "text"
-    case number = "number"
-    case boolean = "boolean"
-    case selected = "selected"
-    case selectedMany = "selected-many"
+public enum ChatInputAnswerValueKind: Codable, Sendable, Equatable {
+    case text
+    case number
+    case boolean
+    case selected
+    case selectedMany
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "text": self = .text
+        case "number": self = .number
+        case "boolean": self = .boolean
+        case "selected": self = .selected
+        case "selected-many": self = .selectedMany
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .text: try container.encode("text")
+        case .number: try container.encode("number")
+        case .boolean: try container.encode("boolean")
+        case .selected: try container.encode("selected")
+        case .selectedMany: try container.encode("selected-many")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Question/input control kind.
-public enum ChatInputQuestionKind: String, Codable, Sendable {
-    case text = "text"
-    case number = "number"
-    case integer = "integer"
-    case boolean = "boolean"
-    case singleSelect = "single-select"
-    case multiSelect = "multi-select"
+public enum ChatInputQuestionKind: Codable, Sendable, Equatable {
+    case text
+    case number
+    case integer
+    case boolean
+    case singleSelect
+    case multiSelect
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "text": self = .text
+        case "number": self = .number
+        case "integer": self = .integer
+        case "boolean": self = .boolean
+        case "single-select": self = .singleSelect
+        case "multi-select": self = .multiSelect
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .text: try container.encode("text")
+        case .number: try container.encode("number")
+        case .integer: try container.encode("integer")
+        case .boolean: try container.encode("boolean")
+        case .singleSelect: try container.encode("single-select")
+        case .multiSelect: try container.encode("multi-select")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// How a client completed an input request.
@@ -154,15 +258,40 @@ public enum ChatInputResponseKind: String, Codable, Sendable {
 ///
 /// This is a general/typological union (not a lifecycle), so the discriminant is
 /// a `*Kind`.
-public enum SessionInputRequestKind: String, Codable, Sendable {
+public enum SessionInputRequestKind: Codable, Sendable, Equatable {
     /// A user-facing elicitation mirrored from an unresolved chat response part.
-    case chatInput = "chatInput"
+    case chatInput
     /// A tool call awaiting parameter- or result-confirmation.
-    case toolConfirmation = "toolConfirmation"
+    case toolConfirmation
     /// A running tool the session wants an active client to execute.
-    case toolClientExecution = "toolClientExecution"
+    case toolClientExecution
     /// A tool call blocked on MCP authentication mid-execution.
-    case toolAuthentication = "toolAuthentication"
+    case toolAuthentication
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "chatInput": self = .chatInput
+        case "toolConfirmation": self = .toolConfirmation
+        case "toolClientExecution": self = .toolClientExecution
+        case "toolAuthentication": self = .toolAuthentication
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .chatInput: try container.encode("chatInput")
+        case .toolConfirmation: try container.encode("toolConfirmation")
+        case .toolClientExecution: try container.encode("toolClientExecution")
+        case .toolAuthentication: try container.encode("toolAuthentication")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// How a turn ended.
@@ -173,56 +302,174 @@ public enum TurnState: String, Codable, Sendable {
 }
 
 /// Discriminant for {@link MessageOrigin} — identifies who produced a message.
-public enum MessageKind: String, Codable, Sendable {
+public enum MessageKind: Codable, Sendable, Equatable {
     /// Sent directly by the user.
-    case user = "user"
+    case user
     /// Produced by the agent itself rather than the user — for example, an agent
     /// that seeds the first message of a chat it spawned.
-    case agent = "agent"
+    case agent
     /// Produced by a tool rather than the user — for example, a tool that spawns a
     /// worker chat whose first message carries a seed prompt.
-    case tool = "tool"
+    case tool
+    /// Emitted automatically when an automation run starts a session.
+    case automation
     /// A system-generated notification rather than a direct user message.
-    case systemNotification = "systemNotification"
+    case systemNotification
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "user": self = .user
+        case "agent": self = .agent
+        case "tool": self = .tool
+        case "automation": self = .automation
+        case "systemNotification": self = .systemNotification
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .user: try container.encode("user")
+        case .agent: try container.encode("agent")
+        case .tool: try container.encode("tool")
+        case .automation: try container.encode("automation")
+        case .systemNotification: try container.encode("systemNotification")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant for {@link MessageAttachment} variants.
-public enum MessageAttachmentKind: String, Codable, Sendable {
+public enum MessageAttachmentKind: Codable, Sendable, Equatable {
     /// A simple, opaque attachment whose representation is described by the producer.
-    case simple = "simple"
+    case simple
     /// An attachment whose data is embedded inline as a base64 string.
-    case embeddedResource = "embeddedResource"
+    case embeddedResource
     /// An attachment that references a resource by URI.
-    case resource = "resource"
+    case resource
     /// An attachment that references annotations on an annotations channel.
-    case annotations = "annotations"
+    case annotations
     /// An attachment that references a bounded transcript from another chat.
-    case chat = "chat"
+    case chat
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "simple": self = .simple
+        case "embeddedResource": self = .embeddedResource
+        case "resource": self = .resource
+        case "annotations": self = .annotations
+        case "chat": self = .chat
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .simple: try container.encode("simple")
+        case .embeddedResource: try container.encode("embeddedResource")
+        case .resource: try container.encode("resource")
+        case .annotations: try container.encode("annotations")
+        case .chat: try container.encode("chat")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant for response part types.
-public enum ResponsePartKind: String, Codable, Sendable {
-    case markdown = "markdown"
-    case contentRef = "contentRef"
-    case toolCall = "toolCall"
-    case reasoning = "reasoning"
-    case systemNotification = "systemNotification"
-    case inputRequest = "inputRequest"
-    case error = "error"
+public enum ResponsePartKind: Codable, Sendable, Equatable {
+    case markdown
+    case contentRef
+    case toolCall
+    case reasoning
+    case systemNotification
+    case inputRequest
+    case error
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "markdown": self = .markdown
+        case "contentRef": self = .contentRef
+        case "toolCall": self = .toolCall
+        case "reasoning": self = .reasoning
+        case "systemNotification": self = .systemNotification
+        case "inputRequest": self = .inputRequest
+        case "error": self = .error
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .markdown: try container.encode("markdown")
+        case .contentRef: try container.encode("contentRef")
+        case .toolCall: try container.encode("toolCall")
+        case .reasoning: try container.encode("reasoning")
+        case .systemNotification: try container.encode("systemNotification")
+        case .inputRequest: try container.encode("inputRequest")
+        case .error: try container.encode("error")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Status of a tool call in the lifecycle state machine.
-public enum ToolCallStatus: String, Codable, Sendable {
-    case streaming = "streaming"
-    case pendingConfirmation = "pending-confirmation"
-    case running = "running"
+public enum ToolCallStatus: Codable, Sendable, Equatable {
+    case streaming
+    case pendingConfirmation
+    case running
     /// Running paused because the MCP server backing this call needs
     /// authentication (typically step-up auth for insufficient scope,
     /// surfacing mid-execution). See {@link ToolCallAuthRequiredState}.
-    case authRequired = "auth-required"
-    case pendingResultConfirmation = "pending-result-confirmation"
-    case completed = "completed"
-    case cancelled = "cancelled"
+    case authRequired
+    case pendingResultConfirmation
+    case completed
+    case cancelled
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "streaming": self = .streaming
+        case "pending-confirmation": self = .pendingConfirmation
+        case "running": self = .running
+        case "auth-required": self = .authRequired
+        case "pending-result-confirmation": self = .pendingResultConfirmation
+        case "completed": self = .completed
+        case "cancelled": self = .cancelled
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .streaming: try container.encode("streaming")
+        case .pendingConfirmation: try container.encode("pending-confirmation")
+        case .running: try container.encode("running")
+        case .authRequired: try container.encode("auth-required")
+        case .pendingResultConfirmation: try container.encode("pending-result-confirmation")
+        case .completed: try container.encode("completed")
+        case .cancelled: try container.encode("cancelled")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// How a tool call was confirmed for execution.
@@ -230,21 +477,84 @@ public enum ToolCallStatus: String, Codable, Sendable {
 /// - `NotNeeded` — No confirmation required (auto-approved)
 /// - `UserAction` — User explicitly approved
 /// - `Setting` — Approved by a persistent user setting
-public enum ToolCallConfirmationReason: String, Codable, Sendable {
-    case notNeeded = "not-needed"
-    case userAction = "user-action"
-    case setting = "setting"
+public enum ToolCallConfirmationReason: Codable, Sendable, Equatable {
+    case notNeeded
+    case userAction
+    case setting
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "not-needed": self = .notNeeded
+        case "user-action": self = .userAction
+        case "setting": self = .setting
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .notNeeded: try container.encode("not-needed")
+        case .userAction: try container.encode("user-action")
+        case .setting: try container.encode("setting")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Identifies a model judge as the source of a confirmation requirement.
-public enum ToolCallRiskAssessmentKind: String, Codable, Sendable {
-    case judge = "judge"
+public enum ToolCallRiskAssessmentKind: Codable, Sendable, Equatable {
+    case judge
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "judge": self = .judge
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .judge: try container.encode("judge")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Lifecycle status of an asynchronous model-judge confirmation decision.
-public enum ToolCallRiskAssessmentStatus: String, Codable, Sendable {
-    case loading = "loading"
-    case complete = "complete"
+public enum ToolCallRiskAssessmentStatus: Codable, Sendable, Equatable {
+    case loading
+    case complete
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "loading": self = .loading
+        case "complete": self = .complete
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .loading: try container.encode("loading")
+        case .complete: try container.encode("complete")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Why a tool call was cancelled.
@@ -255,24 +565,96 @@ public enum ToolCallCancellationReason: String, Codable, Sendable {
 }
 
 /// Whether a confirmation option represents an approval or denial action.
-public enum ConfirmationOptionKind: String, Codable, Sendable {
-    case approve = "approve"
-    case deny = "deny"
+public enum ConfirmationOptionKind: Codable, Sendable, Equatable {
+    case approve
+    case deny
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "approve": self = .approve
+        case "deny": self = .deny
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .approve: try container.encode("approve")
+        case .deny: try container.encode("deny")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
-public enum ToolCallContributorKind: String, Codable, Sendable {
-    case client = "client"
-    case mCP = "mcp"
+/// Identifies the source of a tool call's implementation.
+public enum ToolCallContributorKind: Codable, Sendable, Equatable {
+    case client
+    case mCP
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "client": self = .client
+        case "mcp": self = .mCP
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .client: try container.encode("client")
+        case .mCP: try container.encode("mcp")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant for tool result content types.
-public enum ToolResultContentType: String, Codable, Sendable {
-    case text = "text"
-    case embeddedResource = "embeddedResource"
-    case resource = "resource"
-    case fileEdit = "fileEdit"
-    case terminal = "terminal"
-    case subagent = "subagent"
+public enum ToolResultContentType: Codable, Sendable, Equatable {
+    case text
+    case embeddedResource
+    case resource
+    case fileEdit
+    case terminal
+    case subagent
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "text": self = .text
+        case "embeddedResource": self = .embeddedResource
+        case "resource": self = .resource
+        case "fileEdit": self = .fileEdit
+        case "terminal": self = .terminal
+        case "subagent": self = .subagent
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .text: try container.encode("text")
+        case .embeddedResource: try container.encode("embeddedResource")
+        case .resource: try container.encode("resource")
+        case .fileEdit: try container.encode("fileEdit")
+        case .terminal: try container.encode("terminal")
+        case .subagent: try container.encode("subagent")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant for the kind of customization.
@@ -284,15 +666,78 @@ public enum ToolResultContentType: String, Codable, Sendable {
 /// {@link CustomizationType.McpServer | `McpServer`} entries surfaced
 /// directly by the host. The remaining types appear only as children of
 /// a container.
-public enum CustomizationType: String, Codable, Sendable {
-    case plugin = "plugin"
-    case directory = "directory"
-    case agent = "agent"
-    case skill = "skill"
-    case prompt = "prompt"
-    case rule = "rule"
-    case hook = "hook"
-    case mcpServer = "mcpServer"
+public enum CustomizationType: Codable, Sendable, Equatable {
+    case plugin
+    case directory
+    case agent
+    case skill
+    case prompt
+    case rule
+    case hook
+    case mcpServer
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "plugin": self = .plugin
+        case "directory": self = .directory
+        case "agent": self = .agent
+        case "skill": self = .skill
+        case "prompt": self = .prompt
+        case "rule": self = .rule
+        case "hook": self = .hook
+        case "mcpServer": self = .mcpServer
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .plugin: try container.encode("plugin")
+        case .directory: try container.encode("directory")
+        case .agent: try container.encode("agent")
+        case .skill: try container.encode("skill")
+        case .prompt: try container.encode("prompt")
+        case .rule: try container.encode("rule")
+        case .hook: try container.encode("hook")
+        case .mcpServer: try container.encode("mcpServer")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
+}
+
+/// Scope at which customization enablement is decided.
+public enum CustomizationEnablementKind: Codable, Sendable, Equatable {
+    case global
+    case workspace
+    case session
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "global": self = .global
+        case "workspace": self = .workspace
+        case "session": self = .session
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .global: try container.encode("global")
+        case .workspace: try container.encode("workspace")
+        case .session: try container.encode("session")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant values for {@link CustomizationLoadState}.
@@ -309,32 +754,65 @@ public enum TerminalClaimKind: String, Codable, Sendable {
     case session = "session"
 }
 
+/// Lifecycle status of a terminal process.
+public enum TerminalLifecycleStatus: String, Codable, Sendable {
+    case running = "running"
+    case exited = "exited"
+}
+
 /// Discriminant for the {@link McpServerState} union.
-public enum McpServerStatus: String, Codable, Sendable {
+public enum McpServerStatus: Codable, Sendable, Equatable {
     /// Server has been registered but is not yet running.
-    case starting = "starting"
+    case starting
     /// Server is running and serving requests.
-    case ready = "ready"
+    case ready
     /// Server is reachable but requires additional authentication before it
     /// can start, or before it can serve a particular request. Carries the
     /// RFC 9728 Protected Resource Metadata the client needs to obtain a
     /// token; the client then pushes the token via the existing
     /// `authenticate` command.
-    case authRequired = "authRequired"
+    case authRequired
     /// Server failed to start, crashed, or otherwise transitioned to a fatal error.
-    case error = "error"
+    case error
     /// Server has been shut down.
-    case stopped = "stopped"
+    case stopped
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "starting": self = .starting
+        case "ready": self = .ready
+        case "authRequired": self = .authRequired
+        case "error": self = .error
+        case "stopped": self = .stopped
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .starting: try container.encode("starting")
+        case .ready: try container.encode("ready")
+        case .authRequired: try container.encode("authRequired")
+        case .error: try container.encode("error")
+        case .stopped: try container.encode("stopped")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Why an MCP server is currently in the {@link McpServerStatus.AuthRequired}
 /// state. Mirrors the three failure modes defined by the
 /// [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization.md).
-public enum McpAuthRequiredReason: String, Codable, Sendable {
+public enum McpAuthRequiredReason: Codable, Sendable, Equatable {
     /// No token has been provided yet (HTTP 401, no prior token).
-    case required = "required"
+    case required
     /// A previously valid token expired or was revoked (HTTP 401).
-    case expired = "expired"
+    case expired
     /// Step-up auth: a token is present but its scopes are insufficient for
     /// the requested operation (HTTP 403 with
     /// `WWW-Authenticate: Bearer error="insufficient_scope"`).
@@ -351,18 +829,64 @@ public enum McpAuthRequiredReason: String, Codable, Sendable {
     /// {@link McpServerCustomization | MCP server} backing a running tool
     /// call so they can present an explicit "grant more access" affordance
     /// tied to the blocked tool call.
-    case insufficientScope = "insufficientScope"
+    case insufficientScope
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "required": self = .required
+        case "expired": self = .expired
+        case "insufficientScope": self = .insufficientScope
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .required: try container.encode("required")
+        case .expired: try container.encode("expired")
+        case .insufficientScope: try container.encode("insufficientScope")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Computation lifecycle of a {@link ChangesetState}.
-public enum ChangesetStatus: String, Codable, Sendable {
+public enum ChangesetStatus: Codable, Sendable, Equatable {
     /// The server is still computing the contents of this changeset.
-    case computing = "computing"
+    case computing
     /// The changeset has been fully computed and is up-to-date.
-    case ready = "ready"
+    case ready
     /// Computation failed. The cause is described by
     /// {@link ChangesetState.error}.
-    case error = "error"
+    case error
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "computing": self = .computing
+        case "ready": self = .ready
+        case "error": self = .error
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .computing: try container.encode("computing")
+        case .ready: try container.encode("ready")
+        case .error: try container.encode("error")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Execution lifecycle of a {@link ChangesetOperation}.
@@ -371,27 +895,75 @@ public enum ChangesetStatus: String, Codable, Sendable {
 /// its progress and outcome are reflected back into changeset state so that
 /// every subscriber observes a consistent view (e.g. a spinner on a "Create
 /// Pull Request" button, or an inline error after a failed "revert").
-public enum ChangesetOperationStatus: String, Codable, Sendable {
+public enum ChangesetOperationStatus: Codable, Sendable, Equatable {
     /// The operation is ready to be invoked. This is the default when
     /// {@link ChangesetOperation.status} is omitted.
-    case idle = "idle"
+    case idle
     /// An invocation of this operation is currently in flight.
-    case running = "running"
+    case running
     /// The most recent invocation failed. The cause is described by
     /// {@link ChangesetOperation.error}.
-    case error = "error"
+    case error
     /// The operation is currently disabled and cannot be invoked.
-    case disabled = "disabled"
+    case disabled
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "idle": self = .idle
+        case "running": self = .running
+        case "error": self = .error
+        case "disabled": self = .disabled
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .idle: try container.encode("idle")
+        case .running: try container.encode("running")
+        case .error: try container.encode("error")
+        case .disabled: try container.encode("disabled")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Where a {@link ChangesetOperation} can be invoked.
-public enum ChangesetOperationScope: String, Codable, Sendable {
+public enum ChangesetOperationScope: Codable, Sendable, Equatable {
     /// Applies to the whole changeset.
-    case changeset = "changeset"
+    case changeset
     /// Applies to a single file within the changeset.
-    case resource = "resource"
+    case resource
     /// Applies to a line range within a single file.
-    case range = "range"
+    case range
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "changeset": self = .changeset
+        case "resource": self = .resource
+        case "range": self = .range
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .changeset: try container.encode("changeset")
+        case .resource: try container.encode("resource")
+        case .range: try container.encode("range")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant for {@link ResourceChange.type}.
@@ -399,6 +971,134 @@ public enum ResourceChangeType: String, Codable, Sendable {
     case added = "added"
     case updated = "updated"
     case deleted = "deleted"
+}
+
+/// Discriminant describing the durable provenance of a session.
+public enum SessionOriginKind: Codable, Sendable, Equatable {
+    /// The session was created as part of an automation run.
+    case automation
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "automation": self = .automation
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .automation: try container.encode("automation")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
+}
+
+/// Operations the host currently permits for an automation.
+///
+/// The list on {@link AutomationState.operations} is authoritative and may
+/// change over time. Clients MUST NOT infer permission from capabilities alone:
+/// capabilities describe what the host implementation can support, while
+/// operations describe what is allowed for this particular automation now.
+public enum AutomationOperation: Codable, Sendable, Equatable {
+    /// Replace editable fields using {@link AutomationUpdateRequestedAction | `automation/updateRequested`}.
+    case update
+    /// Permanently remove the automation using {@link AutomationRemovedAction | `automation/removed`}.
+    case remove
+    /// Start a manual run using {@link RunAutomationParams | runAutomation}.
+    case run
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "update": self = .update
+        case "remove": self = .remove
+        case "run": self = .run
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .update: try container.encode("update")
+        case .remove: try container.encode("remove")
+        case .run: try container.encode("run")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
+}
+
+/// How a host handles schedule occurrences missed while automatic execution was
+/// unavailable.
+public enum AutomationMisfirePolicy: Codable, Sendable, Equatable {
+    /// Discard missed occurrences and wait for the next future occurrence.
+    case skip
+    /// Start at most one catch-up run when execution becomes available, regardless
+    /// of how many occurrences were missed.
+    case runOnce
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "skip": self = .skip
+        case "runOnce": self = .runOnce
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .skip: try container.encode("skip")
+        case .runOnce: try container.encode("runOnce")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
+}
+
+/// Discriminant for automatic trigger definitions.
+public enum AutomationTriggerKind: String, Codable, Sendable {
+    /// A portable recurring {@link AutomationSchedule}.
+    case schedule = "schedule"
+    /// A host-defined external event discovered from trigger definitions.
+    case event = "event"
+}
+
+/// Lifecycle status of one automation run.
+///
+/// `completed`, `failed`, and `cancelled` are terminal. A run remains `running`
+/// while any linked session awaits input or client-side work; linked session
+/// state is authoritative for those interactions.
+public enum AutomationRunStatus: String, Codable, Sendable {
+    /// The durable run record exists but execution has not started.
+    case pending = "pending"
+    /// One or more linked sessions are executing or awaiting interaction.
+    case running = "running"
+    /// Execution finished successfully.
+    case completed = "completed"
+    /// Execution ended with an error.
+    case failed = "failed"
+    /// Execution ended because cancellation was accepted.
+    case cancelled = "cancelled"
+}
+
+/// Discriminant describing what created an automation run.
+public enum AutomationRunOriginKind: String, Codable, Sendable {
+    /// A client explicitly invoked {@link RunAutomationParams | runAutomation}.
+    case manual = "manual"
+    /// An automatic schedule or event trigger fired.
+    case trigger = "trigger"
 }
 
 // MARK: - State Types
@@ -629,8 +1329,8 @@ public struct AgentCapabilities: Codable, Sendable {
     public var multipleChats: MultipleChatsCapability?
     /// The session's agent can be granted tool access to more than one working
     /// directory. The directories are treated as equal peers except where the
-    /// agent advertises {@link MultipleWorkingDirectoriesCapability.immutablePrimary}
-    /// (some backends pin their first directory as a fixed process root).
+    /// agent advertises a protected primary-slot option (some backends pin or
+    /// replace their first directory as a process root).
     ///
     /// When absent, clients MUST NOT mutate a session's or chat's working-directory
     /// set and MUST NOT set more than one entry in
@@ -676,20 +1376,38 @@ public struct MultipleChatsCapability: Codable, Sendable {
 public struct MultipleWorkingDirectoriesCapability: Codable, Sendable {
     /// The agent's **first** working directory (index `0` of
     /// {@link CreateSessionParams.workingDirectories}) is an immutable primary:
-    /// it is fixed for the lifetime of the session — clients MUST NOT remove or
-    /// reorder it. Additional directories after it remain equal peers that can be
-    /// added and removed freely.
+    /// its URI is fixed for the lifetime of the session — clients MUST NOT remove,
+    /// reorder, or replace it. Additional directories after it remain equal peers
+    /// that can be added and removed freely. When
+    /// {@link primaryReplacement} is also `true`, clients that recognize that
+    /// capability MUST instead treat the primary as protected and replaceable.
     ///
     /// Advertised by backends whose agent process is rooted at a single directory
-    /// that cannot change once the session has started (e.g. the SDK's primary
-    /// `workingDirectory`). When absent or `false`, all directories are equal
-    /// peers and any of them may be removed.
+    /// that cannot change once the session has started. A backend MAY also
+    /// advertise this with {@link primaryReplacement} for compatibility with
+    /// clients that do not recognize the newer capability: those clients retain
+    /// the safe immutable-primary behavior, while newer clients allow only the
+    /// targeted replacement action. When both are absent or `false`, all
+    /// directories are equal peers.
     public var immutablePrimary: Bool?
+    /// The agent's first working-directory slot (index `0`) is a protected primary
+    /// whose URI can be atomically replaced with
+    /// `session/workingDirectoryReplaced`. Clients MUST NOT remove that slot with
+    /// generic membership actions; additional directories remain equal peers.
+    ///
+    /// Backends use this when their cwd-bearing directory can move during a
+    /// session. It MAY be `true` together with {@link immutablePrimary}; this
+    /// preserves the immutable-primary guarantee for older clients that do not
+    /// recognize this capability. Clients that recognize this capability MUST
+    /// allow a targeted replacement even when `immutablePrimary` is also `true`.
+    public var primaryReplacement: Bool?
 
     public init(
-        immutablePrimary: Bool? = nil
+        immutablePrimary: Bool? = nil,
+        primaryReplacement: Bool? = nil
     ) {
         self.immutablePrimary = immutablePrimary
+        self.primaryReplacement = primaryReplacement
     }
 }
 
@@ -1078,17 +1796,20 @@ public struct SessionState: Codable, Sendable {
     public var status: SessionStatus
     /// Human-readable description of what the session is currently doing
     public var activity: String?
+    /// Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+    public var origin: SessionOrigin?
     /// Server-owned project for this session
     public var project: ProjectInfo?
     /// The working directories the session's agent has tool access to, as
-    /// maintained by the `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` actions. Directories are equal peers
-    /// except when the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-    /// entry is then a fixed process root). Individual chats MAY restrict to a
-    /// subset via {@link ChatSummary.workingDirectories | their own
-    /// `workingDirectories`}; a chat that sets none operates against this full
-    /// set.
+    /// maintained by working-directory actions. Directories are equal peers except
+    /// when the agent advertises
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+    /// entry is then a fixed process root), or advertises `primaryReplacement`
+    /// (the first entry is a protected, replaceable primary slot). Individual chats
+    /// MAY restrict to a subset via
+    /// {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+    /// chat that sets none operates against this full set.
     public var workingDirectories: [String]?
     /// Lightweight summary of this session's inline annotations channel
     /// (`ahp-session:/<uuid>/annotations`). Surfaced so badge UI can render
@@ -1176,6 +1897,7 @@ public struct SessionState: Codable, Sendable {
         case title
         case status
         case activity
+        case origin
         case project
         case workingDirectories
         case annotations
@@ -1197,6 +1919,7 @@ public struct SessionState: Codable, Sendable {
         title: String,
         status: SessionStatus,
         activity: String? = nil,
+        origin: SessionOrigin? = nil,
         project: ProjectInfo? = nil,
         workingDirectories: [String]? = nil,
         annotations: AnnotationsSummary? = nil,
@@ -1216,6 +1939,7 @@ public struct SessionState: Codable, Sendable {
         self.title = title
         self.status = status
         self.activity = activity
+        self.origin = origin
         self.project = project
         self.workingDirectories = workingDirectories
         self.annotations = annotations
@@ -1339,9 +2063,8 @@ public struct SessionToolClientExecutionRequest: Codable, Sendable {
     /// tool call's client {@link ToolCallContributor}.
     public var clientId: String
     /// The running tool call the session wants the owning client to execute. The
-    /// host only ever populates this with a {@link ToolCallRunningState} (i.e. a
-    /// {@link ToolCallState} in `running` status).
-    public var toolCall: ToolCallState
+    /// host only ever populates this with a {@link ToolCallRunningState}.
+    public var toolCall: ToolCallRunningState
 
     public init(
         id: String,
@@ -1349,7 +2072,7 @@ public struct SessionToolClientExecutionRequest: Codable, Sendable {
         kind: SessionInputRequestKind,
         turnId: String,
         clientId: String,
-        toolCall: ToolCallState
+        toolCall: ToolCallRunningState
     ) {
         self.id = id
         self.chat = chat
@@ -1401,17 +2124,20 @@ public struct SessionSummary: Codable, Sendable {
     public var status: SessionStatus
     /// Human-readable description of what the session is currently doing
     public var activity: String?
+    /// Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+    public var origin: SessionOrigin?
     /// Server-owned project for this session
     public var project: ProjectInfo?
     /// The working directories the session's agent has tool access to, as
-    /// maintained by the `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` actions. Directories are equal peers
-    /// except when the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-    /// entry is then a fixed process root). Individual chats MAY restrict to a
-    /// subset via {@link ChatSummary.workingDirectories | their own
-    /// `workingDirectories`}; a chat that sets none operates against this full
-    /// set.
+    /// maintained by working-directory actions. Directories are equal peers except
+    /// when the agent advertises
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+    /// entry is then a fixed process root), or advertises `primaryReplacement`
+    /// (the first entry is a protected, replaceable primary slot). Individual chats
+    /// MAY restrict to a subset via
+    /// {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+    /// chat that sets none operates against this full set.
     public var workingDirectories: [String]?
     /// Lightweight summary of this session's inline annotations channel
     /// (`ahp-session:/<uuid>/annotations`). Surfaced so badge UI can render
@@ -1440,6 +2166,7 @@ public struct SessionSummary: Codable, Sendable {
         case title
         case status
         case activity
+        case origin
         case project
         case workingDirectories
         case annotations
@@ -1455,6 +2182,7 @@ public struct SessionSummary: Codable, Sendable {
         title: String,
         status: SessionStatus,
         activity: String? = nil,
+        origin: SessionOrigin? = nil,
         project: ProjectInfo? = nil,
         workingDirectories: [String]? = nil,
         annotations: AnnotationsSummary? = nil,
@@ -1468,6 +2196,7 @@ public struct SessionSummary: Codable, Sendable {
         self.title = title
         self.status = status
         self.activity = activity
+        self.origin = origin
         self.project = project
         self.workingDirectories = workingDirectories
         self.annotations = annotations
@@ -3526,8 +4255,6 @@ public struct PluginCustomization: Codable, Sendable {
     /// protocol; producers and consumers agree on its contents
     /// out-of-band.
     public var meta: [String: AnyCodable]?
-    /// Whether this container is currently enabled.
-    public var enabled: Bool
     /// `clientId` of the client that contributed this container. Absent for
     /// server-originated entries.
     public var clientId: String?
@@ -3541,6 +4268,8 @@ public struct PluginCustomization: Codable, Sendable {
     /// nothing.
     public var children: [ChildCustomization]?
     public var type: CustomizationType
+    /// Explicit enablement decisions. See {@link McpServerCustomization.enablement}.
+    public var enablement: [CustomizationEnablement]?
     /// Version of the plugin, sourced from the
     /// [Open Plugins](https://open-plugins.com/) manifest's optional
     /// `version` field (semver, e.g. `"1.2.0"`). Absent when the manifest
@@ -3556,11 +4285,11 @@ public struct PluginCustomization: Codable, Sendable {
         case icons
         case range
         case meta = "_meta"
-        case enabled
         case clientId
         case load
         case children
         case type
+        case enablement
         case version
     }
 
@@ -3571,11 +4300,11 @@ public struct PluginCustomization: Codable, Sendable {
         icons: [Icon]? = nil,
         range: TextRange? = nil,
         meta: [String: AnyCodable]? = nil,
-        enabled: Bool,
         clientId: String? = nil,
         load: CustomizationLoadState? = nil,
         children: [ChildCustomization]? = nil,
         type: CustomizationType,
+        enablement: [CustomizationEnablement]? = nil,
         version: String? = nil
     ) {
         self.id = id
@@ -3584,11 +4313,11 @@ public struct PluginCustomization: Codable, Sendable {
         self.icons = icons
         self.range = range
         self.meta = meta
-        self.enabled = enabled
         self.clientId = clientId
         self.load = load
         self.children = children
         self.type = type
+        self.enablement = enablement
         self.version = version
     }
 }
@@ -3621,8 +4350,6 @@ public struct ClientPluginCustomization: Codable, Sendable {
     /// protocol; producers and consumers agree on its contents
     /// out-of-band.
     public var meta: [String: AnyCodable]?
-    /// Whether this container is currently enabled.
-    public var enabled: Bool
     /// `clientId` of the client that contributed this container. Absent for
     /// server-originated entries.
     public var clientId: String?
@@ -3636,6 +4363,8 @@ public struct ClientPluginCustomization: Codable, Sendable {
     /// nothing.
     public var children: [ChildCustomization]?
     public var type: CustomizationType
+    /// Explicit enablement decisions. See {@link McpServerCustomization.enablement}.
+    public var enablement: [CustomizationEnablement]?
     /// Version of the plugin, sourced from the
     /// [Open Plugins](https://open-plugins.com/) manifest's optional
     /// `version` field (semver, e.g. `"1.2.0"`). Absent when the manifest
@@ -3645,6 +4374,15 @@ public struct ClientPluginCustomization: Codable, Sendable {
     public var version: String?
     /// Opaque version token used by the host to detect changes.
     public var nonce: String?
+    /// Explicit enablement decisions for children this plugin contributes,
+    /// keyed by child name (for MCP servers, the server name as it appears in
+    /// the bundled `.mcp.json`).
+    ///
+    /// Bundled children are discovered by the host rather than published by the
+    /// client, so the client cannot attach `enablement` to them directly. This
+    /// carries the client's global decision for each one; the host applies it
+    /// under the child's durable key.
+    public var childEnablement: [String: [CustomizationEnablement]]?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -3653,13 +4391,14 @@ public struct ClientPluginCustomization: Codable, Sendable {
         case icons
         case range
         case meta = "_meta"
-        case enabled
         case clientId
         case load
         case children
         case type
+        case enablement
         case version
         case nonce
+        case childEnablement
     }
 
     public init(
@@ -3669,13 +4408,14 @@ public struct ClientPluginCustomization: Codable, Sendable {
         icons: [Icon]? = nil,
         range: TextRange? = nil,
         meta: [String: AnyCodable]? = nil,
-        enabled: Bool,
         clientId: String? = nil,
         load: CustomizationLoadState? = nil,
         children: [ChildCustomization]? = nil,
         type: CustomizationType,
+        enablement: [CustomizationEnablement]? = nil,
         version: String? = nil,
-        nonce: String? = nil
+        nonce: String? = nil,
+        childEnablement: [String: [CustomizationEnablement]]? = nil
     ) {
         self.id = id
         self.uri = uri
@@ -3683,13 +4423,14 @@ public struct ClientPluginCustomization: Codable, Sendable {
         self.icons = icons
         self.range = range
         self.meta = meta
-        self.enabled = enabled
         self.clientId = clientId
         self.load = load
         self.children = children
         self.type = type
+        self.enablement = enablement
         self.version = version
         self.nonce = nonce
+        self.childEnablement = childEnablement
     }
 }
 
@@ -3721,8 +4462,6 @@ public struct DirectoryCustomization: Codable, Sendable {
     /// protocol; producers and consumers agree on its contents
     /// out-of-band.
     public var meta: [String: AnyCodable]?
-    /// Whether this container is currently enabled.
-    public var enabled: Bool
     /// `clientId` of the client that contributed this container. Absent for
     /// server-originated entries.
     public var clientId: String?
@@ -3736,6 +4475,8 @@ public struct DirectoryCustomization: Codable, Sendable {
     /// nothing.
     public var children: [ChildCustomization]?
     public var type: CustomizationType
+    /// Whether this container is currently enabled.
+    public var enabled: Bool
     /// Which child customization type this directory holds.
     public var contents: CustomizationType
     /// Whether clients may write into this directory.
@@ -3748,11 +4489,11 @@ public struct DirectoryCustomization: Codable, Sendable {
         case icons
         case range
         case meta = "_meta"
-        case enabled
         case clientId
         case load
         case children
         case type
+        case enabled
         case contents
         case writable
     }
@@ -3764,11 +4505,11 @@ public struct DirectoryCustomization: Codable, Sendable {
         icons: [Icon]? = nil,
         range: TextRange? = nil,
         meta: [String: AnyCodable]? = nil,
-        enabled: Bool,
         clientId: String? = nil,
         load: CustomizationLoadState? = nil,
         children: [ChildCustomization]? = nil,
         type: CustomizationType,
+        enabled: Bool,
         contents: CustomizationType,
         writable: Bool
     ) {
@@ -3778,11 +4519,11 @@ public struct DirectoryCustomization: Codable, Sendable {
         self.icons = icons
         self.range = range
         self.meta = meta
-        self.enabled = enabled
         self.clientId = clientId
         self.load = load
         self.children = children
         self.type = type
+        self.enabled = enabled
         self.contents = contents
         self.writable = writable
     }
@@ -3821,9 +4562,10 @@ public struct AgentCustomization: Codable, Sendable {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -3933,9 +4675,10 @@ public struct SkillCustomization: Codable, Sendable {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -4027,9 +4770,10 @@ public struct PromptCustomization: Codable, Sendable {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -4106,9 +4850,10 @@ public struct RuleCustomization: Codable, Sendable {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -4198,9 +4943,10 @@ public struct HookCustomization: Codable, Sendable {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -4268,8 +5014,22 @@ public struct McpServerCustomization: Codable, Sendable {
     /// out-of-band.
     public var meta: [String: AnyCodable]?
     public var type: CustomizationType
-    /// Whether this MCP server is currently enabled.
-    public var enabled: Bool
+    /// Explicit enablement decisions for this customization, one entry per scope
+    /// that has one. This is a wire contract: producers MUST publish entries
+    /// sorted by descending specificity (Session, Workspace, then Global).
+    /// The agent host emits at most one Workspace entry, for the session's primary
+    /// working directory. Consumers MAY treat
+    /// `enablement[0]` as the decisive decision and
+    /// `enablement?.[0]?.enabled ?? true` as the effective enabled value. An
+    /// absent or empty array means no explicit decision exists, so the
+    /// customization is enabled by default.
+    ///
+    /// Flows in both directions. A client publishes this alongside a customization
+    /// to assert its global decision, which is authoritative for the Global scope;
+    /// a client always includes its global entry, even when enabled. The host
+    /// publishes the fully resolved set across all scopes, and consumers derive
+    /// the effective enabled value from that set.
+    public var enablement: [CustomizationEnablement]?
     /// Current lifecycle state of the MCP server.
     public var state: McpServerState
     /// An `mcp://`-protocol channel the client uses to side-channel traffic
@@ -4300,7 +5060,7 @@ public struct McpServerCustomization: Codable, Sendable {
         case range
         case meta = "_meta"
         case type
-        case enabled
+        case enablement
         case state
         case channel
         case mcpApp
@@ -4314,7 +5074,7 @@ public struct McpServerCustomization: Codable, Sendable {
         range: TextRange? = nil,
         meta: [String: AnyCodable]? = nil,
         type: CustomizationType,
-        enabled: Bool,
+        enablement: [CustomizationEnablement]? = nil,
         state: McpServerState,
         channel: String? = nil,
         mcpApp: McpServerCustomizationApps? = nil
@@ -4326,7 +5086,7 @@ public struct McpServerCustomization: Codable, Sendable {
         self.range = range
         self.meta = meta
         self.type = type
-        self.enabled = enabled
+        self.enablement = enablement
         self.state = state
         self.channel = channel
         self.mcpApp = mcpApp
@@ -4584,19 +5344,19 @@ public struct TerminalInfo: Codable, Sendable {
     public var title: String
     /// Who currently holds this terminal
     public var claim: TerminalClaim
-    /// Process exit code, if the terminal process has exited
-    public var exitCode: Int?
+    /// Current terminal process lifecycle.
+    public var lifecycle: TerminalLifecycleState
 
     public init(
         resource: String,
         title: String,
         claim: TerminalClaim,
-        exitCode: Int? = nil
+        lifecycle: TerminalLifecycleState
     ) {
         self.resource = resource
         self.title = title
         self.claim = claim
-        self.exitCode = exitCode
+        self.lifecycle = lifecycle
     }
 }
 
@@ -4620,7 +5380,9 @@ public struct TerminalSessionClaim: Codable, Sendable {
     public var kind: TerminalClaimKind
     /// Session URI that claimed the terminal
     public var session: String
-    /// Optional turn identifier within the session
+    /// Chat URI that claimed the terminal.
+    public var chat: String
+    /// Optional turn identifier within the chat.
     public var turnId: String?
     /// Optional tool call identifier within the turn
     public var toolCallId: String?
@@ -4628,13 +5390,39 @@ public struct TerminalSessionClaim: Codable, Sendable {
     public init(
         kind: TerminalClaimKind,
         session: String,
+        chat: String,
         turnId: String? = nil,
         toolCallId: String? = nil
     ) {
         self.kind = kind
         self.session = session
+        self.chat = chat
         self.turnId = turnId
         self.toolCallId = toolCallId
+    }
+}
+
+public struct TerminalRunningLifecycleState: Codable, Sendable {
+    public var status: TerminalLifecycleStatus
+
+    public init(
+        status: TerminalLifecycleStatus
+    ) {
+        self.status = status
+    }
+}
+
+public struct TerminalExitedLifecycleState: Codable, Sendable {
+    public var status: TerminalLifecycleStatus
+    /// Process exit code, if the runtime reported one.
+    public var exitCode: Int?
+
+    public init(
+        status: TerminalLifecycleStatus,
+        exitCode: Int? = nil
+    ) {
+        self.status = status
+        self.exitCode = exitCode
     }
 }
 
@@ -4654,8 +5442,8 @@ public struct TerminalState: Codable, Sendable {
     ///
     /// Consumers that need command boundaries can filter by part type.
     public var content: [TerminalContentPart]
-    /// Process exit code, set when the terminal process exits
-    public var exitCode: Int?
+    /// Current terminal process lifecycle.
+    public var lifecycle: TerminalLifecycleState
     /// Who currently holds this terminal
     public var claim: TerminalClaim
     /// Whether this terminal emits `terminal/commandExecuted` and
@@ -4676,7 +5464,7 @@ public struct TerminalState: Codable, Sendable {
         cols: Int? = nil,
         rows: Int? = nil,
         content: [TerminalContentPart],
-        exitCode: Int? = nil,
+        lifecycle: TerminalLifecycleState,
         claim: TerminalClaim,
         supportsCommandDetection: Bool? = nil,
         isPty: Bool? = nil
@@ -4686,7 +5474,7 @@ public struct TerminalState: Codable, Sendable {
         self.cols = cols
         self.rows = rows
         self.content = content
-        self.exitCode = exitCode
+        self.lifecycle = lifecycle
         self.claim = claim
         self.supportsCommandDetection = supportsCommandDetection
         self.isPty = isPty
@@ -5075,13 +5863,31 @@ public struct AnnotationsState: Codable, Sendable {
     }
 }
 
+public struct AnnotationOrigin: Codable, Sendable {
+    /// Owning session URI.
+    public var session: String
+    /// Owning chat URI, when the annotation is scoped to a chat.
+    public var chat: String?
+    /// Turn identifier within {@link chat}, when the annotation is scoped to a turn.
+    public var turnId: String?
+
+    public init(
+        session: String,
+        chat: String? = nil,
+        turnId: String? = nil
+    ) {
+        self.session = session
+        self.chat = chat
+        self.turnId = turnId
+    }
+}
+
 public struct Annotation: Codable, Sendable {
     /// Stable identifier within the annotations channel. Assigned by the client
     /// that dispatches the creating {@link AnnotationsSetAction}.
     public var id: String
-    /// Turn that produced the file versions this annotation is anchored to.
-    /// Matches a {@link Turn.id} on the owning session.
-    public var turnId: String
+    /// Provenance of the content this annotation is anchored to.
+    public var origin: AnnotationOrigin
     /// The file the annotation is anchored to.
     public var resource: String
     /// Range within {@link resource} the annotation is anchored to. When
@@ -5102,7 +5908,7 @@ public struct Annotation: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id
-        case turnId
+        case origin
         case resource
         case range
         case resolved
@@ -5112,7 +5918,7 @@ public struct Annotation: Codable, Sendable {
 
     public init(
         id: String,
-        turnId: String,
+        origin: AnnotationOrigin,
         resource: String,
         range: TextRange? = nil,
         resolved: Bool,
@@ -5120,7 +5926,7 @@ public struct Annotation: Codable, Sendable {
         meta: [String: AnyCodable]? = nil
     ) {
         self.id = id
-        self.turnId = turnId
+        self.origin = origin
         self.resource = resource
         self.range = range
         self.resolved = resolved
@@ -5240,6 +6046,648 @@ public struct ResourceChange: Codable, Sendable {
     ) {
         self.uri = uri
         self.type = type
+    }
+}
+
+public struct AutomationSessionOrigin: Codable, Sendable {
+    public var kind: SessionOriginKind
+    /// Owning {@link AutomationState.resource}.
+    public var automation: String
+    /// Owning {@link AutomationRunState.resource}.
+    public var run: String
+
+    public init(
+        kind: SessionOriginKind,
+        automation: String,
+        run: String
+    ) {
+        self.kind = kind
+        self.automation = automation
+        self.run = run
+    }
+}
+
+public struct AutomationSchedule: Codable, Sendable {
+    /// Five-field AHP cron expression described by {@link AutomationSchedule}.
+    public var expression: String
+    /// IANA Time Zone Database identifier used to interpret the expression, for
+    /// example `"UTC"` or `"Europe/Berlin"`.
+    public var timeZone: String
+
+    public init(
+        expression: String,
+        timeZone: String
+    ) {
+        self.expression = expression
+        self.timeZone = timeZone
+    }
+}
+
+public struct AutomationScheduleTrigger: Codable, Sendable {
+    /// Identifier unique and stable within this automation definition. Recorded in
+    /// {@link AutomationTriggeredRunOrigin.triggerId} when this trigger creates a
+    /// run.
+    public var id: String
+    public var kind: AutomationTriggerKind
+    /// Recurrence and time zone evaluated by the host.
+    public var schedule: AutomationSchedule
+    /// Policy for missed occurrences. Omission is equivalent to
+    /// {@link AutomationMisfirePolicy.RunOnce}.
+    public var misfirePolicy: AutomationMisfirePolicy?
+
+    public init(
+        id: String,
+        kind: AutomationTriggerKind,
+        schedule: AutomationSchedule,
+        misfirePolicy: AutomationMisfirePolicy? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.schedule = schedule
+        self.misfirePolicy = misfirePolicy
+    }
+}
+
+public struct AutomationEventTrigger: Codable, Sendable {
+    /// Identifier unique and stable within this automation definition. Recorded in
+    /// {@link AutomationTriggeredRunOrigin.triggerId} when this trigger creates a
+    /// run.
+    public var id: String
+    public var kind: AutomationTriggerKind
+    /// Matches {@link AutomationTriggerDefinition.type}.
+    public var type: String
+    /// Host-normalized human-readable trigger type name.
+    public var title: String
+    /// Optional host-normalized explanation of the trigger source.
+    public var description: String?
+    /// Selected events for this trigger type.
+    ///
+    /// Event ids carry the trigger semantics. Titles and descriptions are
+    /// last-known display metadata and do not indicate current availability.
+    public var events: [AutomationTriggerEventDefinition]
+    /// Values described by {@link AutomationTriggerDefinition.configSchema}.
+    /// Clients MUST preserve unknown entries when editing other fields.
+    public var config: [String: AnyCodable]?
+
+    public init(
+        id: String,
+        kind: AutomationTriggerKind,
+        type: String,
+        title: String,
+        description: String? = nil,
+        events: [AutomationTriggerEventDefinition],
+        config: [String: AnyCodable]? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.type = type
+        self.title = title
+        self.description = description
+        self.events = events
+        self.config = config
+    }
+}
+
+public struct AutomationTriggerEventDefinition: Codable, Sendable {
+    /// Stable event id.
+    public var id: String
+    /// Human-readable event name.
+    public var title: String
+    /// Optional longer explanation of when this event fires.
+    public var description: String?
+
+    public init(
+        id: String,
+        title: String,
+        description: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.description = description
+    }
+}
+
+public struct AutomationTriggerDefinition: Codable, Sendable {
+    /// Stable type id stored in {@link AutomationEventTrigger.type}.
+    public var type: String
+    /// Human-readable trigger type name.
+    public var title: String
+    /// Optional longer explanation of the trigger source.
+    public var description: String?
+    /// Events available for selection. Saved triggers retain their selected event descriptors.
+    public var events: [AutomationTriggerEventDefinition]
+    /// Optional schema for {@link AutomationEventTrigger.config}.
+    public var configSchema: ConfigSchema?
+
+    public init(
+        type: String,
+        title: String,
+        description: String? = nil,
+        events: [AutomationTriggerEventDefinition],
+        configSchema: ConfigSchema? = nil
+    ) {
+        self.type = type
+        self.title = title
+        self.description = description
+        self.events = events
+        self.configSchema = configSchema
+    }
+}
+
+public struct AutomationSessionTemplate: Codable, Sendable {
+    /// Provider id matching {@link AgentInfo.provider}. Omit to use the host's default provider.
+    public var provider: String?
+    /// Optional model selection resolved when a run starts. Its
+    /// {@link ModelSelection.id} matches a {@link SessionModelInfo.id} advertised
+    /// by the selected provider.
+    public var model: ModelSelection?
+    /// Optional custom agent selection identified by {@link AgentSelection.uri}.
+    public var agent: AgentSelection?
+    /// Ordered working-directory URIs for each created session, equivalent to
+    /// {@link CreateSessionParams.workingDirectories}. Absence means a
+    /// workspace-less session.
+    public var workingDirectories: [String]?
+    /// Session configuration values equivalent to
+    /// {@link CreateSessionParams.config}, normally obtained from
+    /// {@link ResolveSessionConfigResult.values}.
+    public var config: [String: AnyCodable]?
+
+    public init(
+        provider: String? = nil,
+        model: ModelSelection? = nil,
+        agent: AgentSelection? = nil,
+        workingDirectories: [String]? = nil,
+        config: [String: AnyCodable]? = nil
+    ) {
+        self.provider = provider
+        self.model = model
+        self.agent = agent
+        self.workingDirectories = workingDirectories
+        self.config = config
+    }
+}
+
+public struct AutomationDefinition: Codable, Sendable {
+    /// Human-readable automation name.
+    public var title: String
+    /// Initial message sent to every newly created run session. Its
+    /// {@link Message.origin} kind MUST be {@link MessageKind.Automation}.
+    public var message: Message
+    /// Template used to create fresh sessions for each run.
+    public var session: AutomationSessionTemplate
+    /// Whether automatic triggers may create runs. Manual runs remain available
+    /// whenever {@link AutomationOperation.Run} is advertised.
+    public var enabled: Bool
+    /// Automatic triggers. An empty list means manual-only.
+    public var triggers: [AutomationTrigger]
+    /// Opaque implementation-defined metadata. Clients MUST preserve unknown
+    /// entries when updating the definition.
+    public var meta: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case message
+        case session
+        case enabled
+        case triggers
+        case meta = "_meta"
+    }
+
+    public init(
+        title: String,
+        message: Message,
+        session: AutomationSessionTemplate,
+        enabled: Bool,
+        triggers: [AutomationTrigger],
+        meta: [String: AnyCodable]? = nil
+    ) {
+        self.title = title
+        self.message = message
+        self.session = session
+        self.enabled = enabled
+        self.triggers = triggers
+        self.meta = meta
+    }
+}
+
+public struct AutomationDefinitionPatch: Codable, Sendable {
+    /// Replacement {@link AutomationDefinition.title}.
+    public var title: String?
+    /// Replacement {@link AutomationDefinition.message}.
+    public var message: Message?
+    /// Replacement {@link AutomationDefinition.session}. The host revalidates
+    /// affected event triggers when their discovery context changes.
+    public var session: AutomationSessionTemplate?
+    /// Replacement {@link AutomationDefinition.enabled}.
+    public var enabled: Bool?
+    /// Complete replacement {@link AutomationDefinition.triggers}. The host
+    /// validates event ids and normalizes event-trigger titles and descriptions.
+    public var triggers: [AutomationTrigger]?
+    /// Complete replacement {@link AutomationDefinition._meta}.
+    public var meta: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case message
+        case session
+        case enabled
+        case triggers
+        case meta = "_meta"
+    }
+
+    public init(
+        title: String? = nil,
+        message: Message? = nil,
+        session: AutomationSessionTemplate? = nil,
+        enabled: Bool? = nil,
+        triggers: [AutomationTrigger]? = nil,
+        meta: [String: AnyCodable]? = nil
+    ) {
+        self.title = title
+        self.message = message
+        self.session = session
+        self.enabled = enabled
+        self.triggers = triggers
+        self.meta = meta
+    }
+}
+
+public struct AutomationState: Codable, Sendable {
+    /// Stable `ahp-automation:/<id>` resource identifier.
+    public var resource: String
+    /// Current durable definition.
+    public var definition: AutomationDefinition
+    /// Earliest schedule occurrence awaiting evaluation, as an ISO 8601 timestamp. It may be in the past while catch-up is pending.
+    public var nextRunAt: String?
+    /// Newest-first retained run summaries. This is a bounded window; use
+    /// {@link FetchAutomationRunsParams | fetchAutomationRuns} when
+    /// {@link AutomationState.runsNextCursor} is present.
+    public var runs: [AutomationRunSummary]
+    /// Opaque cursor passed as {@link FetchAutomationRunsParams.cursor} for the next older run-history page.
+    public var runsNextCursor: String?
+    /// Operations currently permitted for this automation.
+    public var operations: [AutomationOperation]
+    /// Creation timestamp in ISO 8601 format.
+    public var createdAt: String
+    /// Last definition modification timestamp in ISO 8601 format.
+    public var modifiedAt: String
+    /// Opaque host-defined state metadata.
+    public var meta: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case resource
+        case definition
+        case nextRunAt
+        case runs
+        case runsNextCursor
+        case operations
+        case createdAt
+        case modifiedAt
+        case meta = "_meta"
+    }
+
+    public init(
+        resource: String,
+        definition: AutomationDefinition,
+        nextRunAt: String? = nil,
+        runs: [AutomationRunSummary],
+        runsNextCursor: String? = nil,
+        operations: [AutomationOperation],
+        createdAt: String,
+        modifiedAt: String,
+        meta: [String: AnyCodable]? = nil
+    ) {
+        self.resource = resource
+        self.definition = definition
+        self.nextRunAt = nextRunAt
+        self.runs = runs
+        self.runsNextCursor = runsNextCursor
+        self.operations = operations
+        self.createdAt = createdAt
+        self.modifiedAt = modifiedAt
+        self.meta = meta
+    }
+}
+
+public struct AutomationCatalogState: Codable, Sendable {
+    /// Full automation states keyed by {@link AutomationState.resource}.
+    public var automations: [AutomationState]
+    /// Opaque host-defined catalogue metadata.
+    public var meta: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case automations
+        case meta = "_meta"
+    }
+
+    public init(
+        automations: [AutomationState],
+        meta: [String: AnyCodable]? = nil
+    ) {
+        self.automations = automations
+        self.meta = meta
+    }
+}
+
+public struct AutomationManualRunOrigin: Codable, Sendable {
+    public var kind: AutomationRunOriginKind
+
+    public init(
+        kind: AutomationRunOriginKind
+    ) {
+        self.kind = kind
+    }
+}
+
+public struct AutomationTriggeredRunOrigin: Codable, Sendable {
+    public var kind: AutomationRunOriginKind
+    /// Matches the stable {@link AutomationScheduleTrigger.id} or
+    /// {@link AutomationEventTrigger.id} in the definition.
+    public var triggerId: String
+    /// Intended schedule occurrence as an ISO 8601 timestamp. Present for
+    /// schedule triggers and normally absent for event triggers.
+    public var scheduledFor: String?
+    /// `true` when this is a catch-up run created by
+    /// {@link AutomationMisfirePolicy.RunOnce}.
+    public var catchUp: Bool?
+    /// Host-defined, non-secret event provenance suitable for display or audit.
+    /// This is descriptive context, not an input that clients replay.
+    public var event: [String: AnyCodable]?
+
+    public init(
+        kind: AutomationRunOriginKind,
+        triggerId: String,
+        scheduledFor: String? = nil,
+        catchUp: Bool? = nil,
+        event: [String: AnyCodable]? = nil
+    ) {
+        self.kind = kind
+        self.triggerId = triggerId
+        self.scheduledFor = scheduledFor
+        self.catchUp = catchUp
+        self.event = event
+    }
+}
+
+public struct AutomationPendingRunLifecycle: Codable, Sendable {
+    public var status: AutomationRunStatus
+    /// Run creation timestamp in ISO 8601 format.
+    public var createdAt: String
+
+    public init(
+        status: AutomationRunStatus,
+        createdAt: String
+    ) {
+        self.status = status
+        self.createdAt = createdAt
+    }
+}
+
+public struct AutomationRunningRunLifecycle: Codable, Sendable {
+    public var status: AutomationRunStatus
+    /// Run creation timestamp in ISO 8601 format.
+    public var createdAt: String
+    /// First execution start timestamp in ISO 8601 format.
+    public var startedAt: String
+
+    public init(
+        status: AutomationRunStatus,
+        createdAt: String,
+        startedAt: String
+    ) {
+        self.status = status
+        self.createdAt = createdAt
+        self.startedAt = startedAt
+    }
+}
+
+public struct AutomationCompletedRunLifecycle: Codable, Sendable {
+    public var status: AutomationRunStatus
+    /// Run creation timestamp in ISO 8601 format.
+    public var createdAt: String
+    /// First execution start timestamp in ISO 8601 format.
+    public var startedAt: String
+    /// Completion timestamp in ISO 8601 format.
+    public var completedAt: String
+    /// Optional aggregate model usage across all linked sessions.
+    public var usage: UsageInfo?
+
+    public init(
+        status: AutomationRunStatus,
+        createdAt: String,
+        startedAt: String,
+        completedAt: String,
+        usage: UsageInfo? = nil
+    ) {
+        self.status = status
+        self.createdAt = createdAt
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+        self.usage = usage
+    }
+}
+
+public struct AutomationFailedRunLifecycle: Codable, Sendable {
+    public var status: AutomationRunStatus
+    /// Run creation timestamp in ISO 8601 format.
+    public var createdAt: String
+    /// First execution start timestamp in ISO 8601 format, when execution began.
+    public var startedAt: String?
+    /// Failure timestamp in ISO 8601 format.
+    public var completedAt: String
+    /// Stable machine-readable and human-readable failure information.
+    public var error: ErrorInfo
+
+    public init(
+        status: AutomationRunStatus,
+        createdAt: String,
+        startedAt: String? = nil,
+        completedAt: String,
+        error: ErrorInfo
+    ) {
+        self.status = status
+        self.createdAt = createdAt
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+        self.error = error
+    }
+}
+
+public struct AutomationCancelledRunLifecycle: Codable, Sendable {
+    public var status: AutomationRunStatus
+    /// Run creation timestamp in ISO 8601 format.
+    public var createdAt: String
+    /// First execution start timestamp in ISO 8601 format, when execution began.
+    public var startedAt: String?
+    /// Cancellation completion timestamp in ISO 8601 format.
+    public var completedAt: String
+
+    public init(
+        status: AutomationRunStatus,
+        createdAt: String,
+        startedAt: String? = nil,
+        completedAt: String
+    ) {
+        self.status = status
+        self.createdAt = createdAt
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+    }
+}
+
+public struct AutomationRunSummary: Codable, Sendable {
+    /// Subscribable `ahp-automation-run:` URI matching {@link AutomationRunState.resource}.
+    public var resource: String
+    /// Owning `ahp-automation:` URI matching {@link AutomationRunState.automation}.
+    public var automation: String
+    /// Immutable provenance matching {@link AutomationRunState.origin}.
+    public var origin: AutomationRunOrigin
+    /// Current or terminal lifecycle snapshot matching {@link AutomationRunState.lifecycle}.
+    public var lifecycle: AutomationRunLifecycle
+    /// Session matching {@link AutomationRunState.primarySession}, when selected.
+    public var primarySession: String?
+    /// Number of entries in {@link AutomationRunState.sessions}.
+    public var sessionCount: Int
+    /// Opaque host-defined summary metadata.
+    public var meta: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case resource
+        case automation
+        case origin
+        case lifecycle
+        case primarySession
+        case sessionCount
+        case meta = "_meta"
+    }
+
+    public init(
+        resource: String,
+        automation: String,
+        origin: AutomationRunOrigin,
+        lifecycle: AutomationRunLifecycle,
+        primarySession: String? = nil,
+        sessionCount: Int,
+        meta: [String: AnyCodable]? = nil
+    ) {
+        self.resource = resource
+        self.automation = automation
+        self.origin = origin
+        self.lifecycle = lifecycle
+        self.primarySession = primarySession
+        self.sessionCount = sessionCount
+        self.meta = meta
+    }
+}
+
+public struct AutomationRunState: Codable, Sendable {
+    /// URI of this automation-run channel.
+    public var resource: String
+    /// Owning `ahp-automation:` URI matching {@link AutomationState.resource}.
+    public var automation: String
+    /// Immutable provenance describing how this run was created.
+    public var origin: AutomationRunOrigin
+    /// Current or terminal lifecycle.
+    public var lifecycle: AutomationRunLifecycle
+    /// Ordered, unique session URIs belonging to this run, each matching
+    /// {@link SessionState.resource}. Entries may represent retries, parallel
+    /// workers, or delegated attempts.
+    public var sessions: [String]
+    /// Member of {@link AutomationRunState.sessions} that the host recommends opening first.
+    public var primarySession: String?
+    /// Opaque host-defined run metadata.
+    public var meta: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case resource
+        case automation
+        case origin
+        case lifecycle
+        case sessions
+        case primarySession
+        case meta = "_meta"
+    }
+
+    public init(
+        resource: String,
+        automation: String,
+        origin: AutomationRunOrigin,
+        lifecycle: AutomationRunLifecycle,
+        sessions: [String],
+        primarySession: String? = nil,
+        meta: [String: AnyCodable]? = nil
+    ) {
+        self.resource = resource
+        self.automation = automation
+        self.origin = origin
+        self.lifecycle = lifecycle
+        self.sessions = sessions
+        self.primarySession = primarySession
+        self.meta = meta
+    }
+}
+
+// MARK: - Customization Enablement Union
+
+/// A single explicit customization enablement decision.
+public enum CustomizationEnablement: Codable, Sendable {
+    case global(CustomizationEnablementGlobal)
+    case workspace(CustomizationEnablementWorkspace)
+    case session(CustomizationEnablementSession)
+
+    private enum DiscriminantKey: String, CodingKey {
+        case kind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DiscriminantKey.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "global":
+            self = .global(try CustomizationEnablementGlobal(from: decoder))
+        case "workspace":
+            self = .workspace(try CustomizationEnablementWorkspace(from: decoder))
+        case "session":
+            self = .session(try CustomizationEnablementSession(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown CustomizationEnablement kind")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .global(let value): try value.encode(to: encoder)
+        case .workspace(let value): try value.encode(to: encoder)
+        case .session(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
+public struct CustomizationEnablementGlobal: Codable, Sendable {
+    public var kind: String = "global"
+    public var enabled: Bool
+
+    public init(enabled: Bool) {
+        self.enabled = enabled
+    }
+}
+
+public struct CustomizationEnablementWorkspace: Codable, Sendable {
+    public var kind: String = "workspace"
+    public var uri: URI
+    public var enabled: Bool
+
+    public init(uri: URI, enabled: Bool) {
+        self.uri = uri
+        self.enabled = enabled
+    }
+}
+
+public struct CustomizationEnablementSession: Codable, Sendable {
+    public var kind: String = "session"
+    public var enabled: Bool
+
+    public init(enabled: Bool) {
+        self.enabled = enabled
     }
 }
 
@@ -5365,7 +6813,10 @@ public enum ResponsePart: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "markdown":
             self = .markdown(try MarkdownResponsePart(from: decoder))
@@ -5418,7 +6869,10 @@ public enum ToolCallState: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "streaming":
             self = .streaming(try ToolCallStreamingState(from: decoder))
@@ -5466,7 +6920,10 @@ public enum ToolCallConfirmationState: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "pending-confirmation":
             self = .pendingConfirmation(try ToolCallPendingConfirmationState(from: decoder))
@@ -5489,9 +6946,6 @@ public enum ToolCallConfirmationState: Codable, Sendable {
 public enum TerminalClaim: Codable, Sendable {
     case client(TerminalClientClaim)
     case session(TerminalSessionClaim)
-    /// Unknown or future discriminant; the raw payload is preserved
-    /// and re-encoded verbatim for forward-compatibility.
-    case unknown(AnyCodable)
 
     private enum DiscriminantKey: String, CodingKey {
         case discriminant = "kind"
@@ -5506,7 +6960,7 @@ public enum TerminalClaim: Codable, Sendable {
         case "session":
             self = .session(try TerminalSessionClaim(from: decoder))
         default:
-            self = .unknown(try AnyCodable(from: decoder))
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown TerminalClaim discriminant: \(discriminant)")
         }
     }
 
@@ -5514,7 +6968,6 @@ public enum TerminalClaim: Codable, Sendable {
         switch self {
         case .client(let value): try value.encode(to: encoder)
         case .session(let value): try value.encode(to: encoder)
-        case .unknown(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -5532,7 +6985,10 @@ public enum TerminalContentPart: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "unclassified":
             self = .unclassified(try TerminalUnclassifiedPart(from: decoder))
@@ -5569,7 +7025,10 @@ public enum ChatInputQuestion: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "text":
             self = .text(try ChatInputTextQuestion(from: decoder))
@@ -5617,7 +7076,10 @@ public enum ChatInputAnswerValue: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "text":
             self = .text(try ChatInputTextAnswerValue(from: decoder))
@@ -5650,9 +7112,6 @@ public enum ChatInputAnswer: Codable, Sendable {
     case draft(ChatInputAnswered)
     case submitted(ChatInputAnswered)
     case skipped(ChatInputSkipped)
-    /// Unknown or future discriminant; the raw payload is preserved
-    /// and re-encoded verbatim for forward-compatibility.
-    case unknown(AnyCodable)
 
     private enum DiscriminantKey: String, CodingKey {
         case discriminant = "state"
@@ -5669,7 +7128,7 @@ public enum ChatInputAnswer: Codable, Sendable {
         case "skipped":
             self = .skipped(try ChatInputSkipped(from: decoder))
         default:
-            self = .unknown(try AnyCodable(from: decoder))
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown ChatInputAnswer discriminant: \(discriminant)")
         }
     }
 
@@ -5678,7 +7137,6 @@ public enum ChatInputAnswer: Codable, Sendable {
         case .draft(let value): try value.encode(to: encoder)
         case .submitted(let value): try value.encode(to: encoder)
         case .skipped(let value): try value.encode(to: encoder)
-        case .unknown(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -5699,7 +7157,10 @@ public enum MessageAttachment: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "simple":
             self = .simple(try SimpleMessageAttachment(from: decoder))
@@ -5742,7 +7203,10 @@ public enum Customization: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "plugin":
             self = .plugin(try PluginCustomization(from: decoder))
@@ -5782,7 +7246,10 @@ public enum ChildCustomization: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "agent":
             self = .agent(try AgentCustomization(from: decoder))
@@ -5819,9 +7286,6 @@ public enum CustomizationLoadState: Codable, Sendable {
     case loaded(CustomizationLoadedState)
     case degraded(CustomizationDegradedState)
     case error(CustomizationErrorState)
-    /// Unknown or future discriminant; the raw payload is preserved
-    /// and re-encoded verbatim for forward-compatibility.
-    case unknown(AnyCodable)
 
     private enum DiscriminantKey: String, CodingKey {
         case discriminant = "kind"
@@ -5840,7 +7304,7 @@ public enum CustomizationLoadState: Codable, Sendable {
         case "error":
             self = .error(try CustomizationErrorState(from: decoder))
         default:
-            self = .unknown(try AnyCodable(from: decoder))
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown CustomizationLoadState discriminant: \(discriminant)")
         }
     }
 
@@ -5850,7 +7314,6 @@ public enum CustomizationLoadState: Codable, Sendable {
         case .loaded(let value): try value.encode(to: encoder)
         case .degraded(let value): try value.encode(to: encoder)
         case .error(let value): try value.encode(to: encoder)
-        case .unknown(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -5861,6 +7324,9 @@ public enum McpServerState: Codable, Sendable {
     case authRequired(McpServerAuthRequiredState)
     case error(McpServerErrorState)
     case stopped(McpServerStoppedState)
+    /// Unknown or future discriminant; the raw payload is preserved
+    /// and re-encoded verbatim for forward-compatibility.
+    case unknown(AnyCodable)
 
     private enum DiscriminantKey: String, CodingKey {
         case discriminant = "kind"
@@ -5868,7 +7334,10 @@ public enum McpServerState: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "starting":
             self = .starting(try McpServerStartingState(from: decoder))
@@ -5881,7 +7350,7 @@ public enum McpServerState: Codable, Sendable {
         case "stopped":
             self = .stopped(try McpServerStoppedState(from: decoder))
         default:
-            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown McpServerState discriminant: \(discriminant)")
+            self = .unknown(try AnyCodable(from: decoder))
         }
     }
 
@@ -5892,6 +7361,7 @@ public enum McpServerState: Codable, Sendable {
         case .authRequired(let value): try value.encode(to: encoder)
         case .error(let value): try value.encode(to: encoder)
         case .stopped(let value): try value.encode(to: encoder)
+        case .unknown(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -5899,6 +7369,9 @@ public enum McpServerState: Codable, Sendable {
 public enum ToolCallContributor: Codable, Sendable {
     case client(ToolCallClientContributor)
     case mcp(ToolCallMcpContributor)
+    /// Unknown or future discriminant; the raw payload is preserved
+    /// and re-encoded verbatim for forward-compatibility.
+    case unknown(AnyCodable)
 
     private enum DiscriminantKey: String, CodingKey {
         case discriminant = "kind"
@@ -5906,14 +7379,17 @@ public enum ToolCallContributor: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "client":
             self = .client(try ToolCallClientContributor(from: decoder))
         case "mcp":
             self = .mcp(try ToolCallMcpContributor(from: decoder))
         default:
-            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown ToolCallContributor discriminant: \(discriminant)")
+            self = .unknown(try AnyCodable(from: decoder))
         }
     }
 
@@ -5921,6 +7397,7 @@ public enum ToolCallContributor: Codable, Sendable {
         switch self {
         case .client(let value): try value.encode(to: encoder)
         case .mcp(let value): try value.encode(to: encoder)
+        case .unknown(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -5938,7 +7415,10 @@ public enum ToolCallRiskAssessment: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "loading":
             self = .loading(try ToolCallRiskAssessmentLoadingState(from: decoder))
@@ -5958,6 +7438,35 @@ public enum ToolCallRiskAssessment: Codable, Sendable {
     }
 }
 
+public enum TerminalLifecycleState: Codable, Sendable {
+    case running(TerminalRunningLifecycleState)
+    case exited(TerminalExitedLifecycleState)
+
+    private enum DiscriminantKey: String, CodingKey {
+        case discriminant = "status"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DiscriminantKey.self)
+        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        switch discriminant {
+        case "running":
+            self = .running(try TerminalRunningLifecycleState(from: decoder))
+        case "exited":
+            self = .exited(try TerminalExitedLifecycleState(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown TerminalLifecycleState discriminant: \(discriminant)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .running(let value): try value.encode(to: encoder)
+        case .exited(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
 public enum SessionInputRequest: Codable, Sendable {
     case chatInput(SessionChatInputRequest)
     case toolConfirmation(SessionToolConfirmationRequest)
@@ -5973,7 +7482,10 @@ public enum SessionInputRequest: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "chatInput":
             self = .chatInput(try SessionChatInputRequest(from: decoder))
@@ -5995,6 +7507,157 @@ public enum SessionInputRequest: Codable, Sendable {
         case .toolClientExecution(let value): try value.encode(to: encoder)
         case .toolAuthentication(let value): try value.encode(to: encoder)
         case .unknown(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
+public enum SessionOrigin: Codable, Sendable {
+    case automation(AutomationSessionOrigin)
+    /// Unknown or future discriminant; the raw payload is preserved
+    /// and re-encoded verbatim for forward-compatibility.
+    case unknown(AnyCodable)
+
+    private enum DiscriminantKey: String, CodingKey {
+        case discriminant = "kind"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DiscriminantKey.self)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
+        switch discriminant {
+        case "automation":
+            self = .automation(try AutomationSessionOrigin(from: decoder))
+        default:
+            self = .unknown(try AnyCodable(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .automation(var value):
+            value.kind = .automation
+            try value.encode(to: encoder)
+        case .unknown(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
+public enum AutomationTrigger: Codable, Sendable {
+    case schedule(AutomationScheduleTrigger)
+    case event(AutomationEventTrigger)
+
+    private enum DiscriminantKey: String, CodingKey {
+        case discriminant = "kind"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DiscriminantKey.self)
+        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        switch discriminant {
+        case "schedule":
+            self = .schedule(try AutomationScheduleTrigger(from: decoder))
+        case "event":
+            self = .event(try AutomationEventTrigger(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown AutomationTrigger discriminant: \(discriminant)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .schedule(var value):
+            value.kind = .schedule
+            try value.encode(to: encoder)
+        case .event(var value):
+            value.kind = .event
+            try value.encode(to: encoder)
+        }
+    }
+}
+
+public enum AutomationRunOrigin: Codable, Sendable {
+    case manual(AutomationManualRunOrigin)
+    case trigger(AutomationTriggeredRunOrigin)
+
+    private enum DiscriminantKey: String, CodingKey {
+        case discriminant = "kind"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DiscriminantKey.self)
+        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        switch discriminant {
+        case "manual":
+            self = .manual(try AutomationManualRunOrigin(from: decoder))
+        case "trigger":
+            self = .trigger(try AutomationTriggeredRunOrigin(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown AutomationRunOrigin discriminant: \(discriminant)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .manual(var value):
+            value.kind = .manual
+            try value.encode(to: encoder)
+        case .trigger(var value):
+            value.kind = .trigger
+            try value.encode(to: encoder)
+        }
+    }
+}
+
+public enum AutomationRunLifecycle: Codable, Sendable {
+    case pending(AutomationPendingRunLifecycle)
+    case running(AutomationRunningRunLifecycle)
+    case completed(AutomationCompletedRunLifecycle)
+    case failed(AutomationFailedRunLifecycle)
+    case cancelled(AutomationCancelledRunLifecycle)
+
+    private enum DiscriminantKey: String, CodingKey {
+        case discriminant = "status"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DiscriminantKey.self)
+        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        switch discriminant {
+        case "pending":
+            self = .pending(try AutomationPendingRunLifecycle(from: decoder))
+        case "running":
+            self = .running(try AutomationRunningRunLifecycle(from: decoder))
+        case "completed":
+            self = .completed(try AutomationCompletedRunLifecycle(from: decoder))
+        case "failed":
+            self = .failed(try AutomationFailedRunLifecycle(from: decoder))
+        case "cancelled":
+            self = .cancelled(try AutomationCancelledRunLifecycle(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown AutomationRunLifecycle discriminant: \(discriminant)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .pending(var value):
+            value.status = .pending
+            try value.encode(to: encoder)
+        case .running(var value):
+            value.status = .running
+            try value.encode(to: encoder)
+        case .completed(var value):
+            value.status = .completed
+            try value.encode(to: encoder)
+        case .failed(var value):
+            value.status = .failed
+            try value.encode(to: encoder)
+        case .cancelled(var value):
+            value.status = .cancelled
+            try value.encode(to: encoder)
         }
     }
 }
@@ -6054,7 +7717,7 @@ public enum ToolResultContent: Codable, Sendable {
     }
 }
 
-/// The state payload of a snapshot — root, session, chat, terminal, changeset, resource-watch, annotations, or content state.
+/// The state payload of a snapshot.
 public enum SnapshotState: Codable, Sendable {
     case root(RootState)
     case session(SessionState)
@@ -6063,6 +7726,8 @@ public enum SnapshotState: Codable, Sendable {
     case changeset(ChangesetState)
     case resourceWatch(ResourceWatchState)
     case annotations(AnnotationsState)
+    case automations(AutomationCatalogState)
+    case automationRun(AutomationRunState)
 
     public init(from decoder: Decoder) throws {
         // Try the most distinctive shapes first. SessionState has required
@@ -6081,6 +7746,10 @@ public enum SnapshotState: Codable, Sendable {
             self = .resourceWatch(resourceWatch)
         } else if let annotations = try? AnnotationsState(from: decoder) {
             self = .annotations(annotations)
+        } else if let automations = try? AutomationCatalogState(from: decoder) {
+            self = .automations(automations)
+        } else if let automationRun = try? AutomationRunState(from: decoder) {
+            self = .automationRun(automationRun)
         } else {
             self = .root(try RootState(from: decoder))
         }
@@ -6095,6 +7764,8 @@ public enum SnapshotState: Codable, Sendable {
         case .changeset(let state): try state.encode(to: encoder)
         case .resourceWatch(let state): try state.encode(to: encoder)
         case .annotations(let state): try state.encode(to: encoder)
+        case .automations(let state): try state.encode(to: encoder)
+        case .automationRun(let state): try state.encode(to: encoder)
         }
     }
 }

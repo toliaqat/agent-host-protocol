@@ -49,7 +49,6 @@
 //! ```
 
 use std::collections::{HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ahp_types::actions::{
     ChatInputAnswerChangedAction, ChatToolCallAuthRequiredAction, ChatToolCallAuthResolvedAction,
@@ -58,21 +57,23 @@ use ahp_types::actions::{
     ChatTurnStartedAction, StateAction,
 };
 use ahp_types::state::{
-    ActiveTurn, AnnotationsState, ChangesetOperationStatus, ChangesetState, ChangesetStatus,
-    ChatInputRequest, ChatState, ChildCustomization, ConfirmationOption, Customization,
+    ActiveTurn, AnnotationsState, AutomationCatalogState, AutomationRunState,
+    ChangesetOperationStatus, ChangesetState, ChangesetStatus, ChatInputRequest, ChatState,
+    ChildCustomization, ConfirmationOption, Customization, CustomizationEnablement, ErrorInfo,
     ErrorResponsePart, InputRequestResponsePart, McpServerStartingState, McpServerState,
     McpServerStoppedState, PendingMessage, PendingMessageKind, ResourceWatchState, ResponsePart,
     RootState, SessionInputRequest, SessionLifecycle, SessionState, SessionStatus,
-    TerminalCommandPart, TerminalContentPart, TerminalState, TerminalUnclassifiedPart,
-    ToolCallAuthRequiredState, ToolCallCancellationReason, ToolCallCancelledState,
-    ToolCallCompletedState, ToolCallConfirmationReason, ToolCallContributor,
-    ToolCallPendingConfirmationState, ToolCallPendingResultConfirmationState, ToolCallResponsePart,
-    ToolCallRunningState, ToolCallState, ToolCallStatus, ToolCallStreamingState, ToolInput, Turn,
-    TurnState,
+    TerminalCommandPart, TerminalContentPart, TerminalExitedLifecycleState,
+    TerminalLifecycleState, TerminalState, TerminalUnclassifiedPart, ToolCallAuthRequiredState,
+    ToolCallCancellationReason, ToolCallCancelledState, ToolCallCompletedState,
+    ToolCallConfirmationReason, ToolCallContributor, ToolCallPendingConfirmationState,
+    ToolCallPendingResultConfirmationState, ToolCallResponsePart, ToolCallRunningState,
+    ToolCallState, ToolCallStatus, ToolCallStreamingState, ToolInput, Turn, TurnState,
 };
+use jiff::{SignedDuration, Timestamp};
 
 /// What happened when an action was applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReduceOutcome {
     /// The action was applied and mutated state.
     Applied,
@@ -82,51 +83,51 @@ pub enum ReduceOutcome {
     /// The action targets a different scope (e.g. a session action
     /// applied to root). Caller should route to the right reducer.
     OutOfScope,
+    /// The action targeted this state but contained invalid data, so the state
+    /// was left unchanged.
+    Invalid(ReduceError),
 }
 
-#[cfg(test)]
-thread_local! {
-    static MOCK_NOW_MS: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+/// Why an action could not be reduced safely.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReduceError {
+    /// A turn carried a start timestamp that was not valid RFC 3339.
+    #[error("invalid RFC 3339 timestamp {timestamp:?}: {reason}")]
+    InvalidTimestamp {
+        /// Timestamp received from the active turn.
+        timestamp: String,
+        /// Parser diagnostic.
+        reason: String,
+    },
+    /// Adding a turn duration produced a timestamp outside Jiff's supported
+    /// range.
+    #[error("could not add {duration_ms}ms to timestamp {timestamp:?}: {reason}")]
+    TimestampArithmetic {
+        /// Timestamp received from the active turn.
+        timestamp: String,
+        /// Producer-supplied duration after reducer clamping.
+        duration_ms: i64,
+        /// Arithmetic diagnostic.
+        reason: String,
+    },
 }
 
-fn now_ms() -> i64 {
-    #[cfg(test)]
-    {
-        if let Some(v) = MOCK_NOW_MS.with(|c| c.get()) {
-            return v;
-        }
-    }
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
-fn now_iso() -> String {
-    iso8601_from_unix_millis(now_ms())
-}
-
-fn iso8601_from_unix_millis(ms: i64) -> String {
-    let seconds = ms.div_euclid(1_000);
-    let millis = ms.rem_euclid(1_000);
-    let days = seconds.div_euclid(86_400);
-    let seconds_of_day = seconds.rem_euclid(86_400);
-    let hour = seconds_of_day / 3_600;
-    let minute = (seconds_of_day % 3_600) / 60;
-    let second = seconds_of_day % 60;
-
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 }.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    let year = y + if month <= 2 { 1 } else { 0 };
-
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+fn add_milliseconds_to_timestamp(timestamp: &str, duration: i64) -> Result<String, ReduceError> {
+    let start: Timestamp =
+        timestamp
+            .parse()
+            .map_err(|error: jiff::Error| ReduceError::InvalidTimestamp {
+                timestamp: timestamp.to_owned(),
+                reason: error.to_string(),
+            })?;
+    let end = start
+        .checked_add(SignedDuration::from_millis(duration))
+        .map_err(|error| ReduceError::TimestampArithmetic {
+            timestamp: timestamp.to_owned(),
+            duration_ms: duration,
+            reason: error.to_string(),
+        })?;
+    Ok(format!("{end:.3}"))
 }
 
 struct ToolCallBase {
@@ -331,10 +332,6 @@ fn refresh_summary_status(state: &mut ChatState) {
     state.status = summary_status(state, None);
 }
 
-fn touch_chat_modified(state: &mut ChatState) {
-    state.modified_at = now_iso();
-}
-
 fn end_turn(
     state: &mut ChatState,
     turn_id: &str,
@@ -349,7 +346,17 @@ fn end_turn(
     if active.id != turn_id {
         return ReduceOutcome::NoOp;
     }
-    let active = state.active_turn.take().unwrap();
+
+    // Validate and derive the timestamp before consuming the active turn so an
+    // invalid action leaves state untouched.
+    let duration = duration.max(0);
+    let modified_at = match add_milliseconds_to_timestamp(&active.started_at, duration) {
+        Ok(timestamp) => timestamp,
+        Err(error) => return ReduceOutcome::Invalid(error),
+    };
+    let Some(active) = state.active_turn.take() else {
+        return ReduceOutcome::NoOp;
+    };
 
     let mut response_parts: Vec<ResponsePart> = active
         .response_parts
@@ -402,12 +409,10 @@ fn end_turn(
         response_parts.push(ResponsePart::Error(error_part));
     }
 
-    // Defensive clamp: `duration` is producer-supplied and opaque to this
-    // reducer, but a negative value would be nonsensical to display.
     let turn = Turn {
         id: active.id,
         started_at: Some(active.started_at),
-        duration: Some(duration.max(0)),
+        duration: Some(duration),
         message: active.message,
         response_parts,
         usage: active.usage,
@@ -415,7 +420,7 @@ fn end_turn(
     };
 
     state.turns.push(turn);
-    state.modified_at = now_iso();
+    state.modified_at = modified_at;
     state.status = summary_status(state, terminal_status);
     ReduceOutcome::Applied
 }
@@ -453,7 +458,6 @@ fn upsert_input_request(state: &mut ChatState, request: ChatInputRequest) -> Red
             }));
     }
     state.status = summary_status(state, None);
-    touch_chat_modified(state);
     state.status = with_status_flag(state.status, SessionStatus::IsRead, false);
     ReduceOutcome::Applied
 }
@@ -499,36 +503,72 @@ fn container_children_mut(c: &mut Customization) -> Option<&mut Vec<ChildCustomi
     }
 }
 
-fn set_container_enabled(c: &mut Customization, enabled: bool) {
+fn effective_enablement(enablement: &[CustomizationEnablement]) -> bool {
+    match enablement.first() {
+        Some(CustomizationEnablement::Global { enabled }) => *enabled,
+        Some(CustomizationEnablement::Workspace { enabled, .. }) => *enabled,
+        Some(CustomizationEnablement::Session { enabled }) => *enabled,
+        Some(CustomizationEnablement::Unknown(_)) => false,
+        None => true,
+    }
+}
+
+fn apply_container_enablement(c: &mut Customization, enablement: &[CustomizationEnablement]) {
+    let enabled = effective_enablement(enablement);
+    let provenance = (!enablement.is_empty()).then(|| enablement.to_vec());
     match c {
-        Customization::Plugin(p) => p.enabled = enabled,
-        Customization::Directory(d) => d.enabled = enabled,
-        Customization::McpServer(m) => m.enabled = enabled,
+        Customization::Plugin(p) => {
+            p.enablement = provenance;
+        }
+        Customization::Directory(d) => {
+            d.enabled = enabled;
+        }
+        Customization::McpServer(m) => {
+            m.enablement = provenance;
+        }
         Customization::Unknown(_) => {}
     }
 }
 
-fn set_child_enabled(c: &mut ChildCustomization, enabled: bool) {
+fn apply_child_enablement(c: &mut ChildCustomization, enablement: &[CustomizationEnablement]) {
+    let enabled = effective_enablement(enablement);
+    let provenance = (!enablement.is_empty()).then(|| enablement.to_vec());
     match c {
-        ChildCustomization::Agent(x) => x.enabled = Some(enabled),
-        ChildCustomization::Skill(x) => x.enabled = Some(enabled),
-        ChildCustomization::Prompt(x) => x.enabled = Some(enabled),
-        ChildCustomization::Rule(x) => x.enabled = Some(enabled),
-        ChildCustomization::Hook(x) => x.enabled = Some(enabled),
-        ChildCustomization::McpServer(x) => x.enabled = enabled,
+        ChildCustomization::Agent(x) => {
+            x.enabled = Some(enabled);
+        }
+        ChildCustomization::Skill(x) => {
+            x.enabled = Some(enabled);
+        }
+        ChildCustomization::Prompt(x) => {
+            x.enabled = Some(enabled);
+        }
+        ChildCustomization::Rule(x) => {
+            x.enabled = Some(enabled);
+        }
+        ChildCustomization::Hook(x) => {
+            x.enabled = Some(enabled);
+        }
+        ChildCustomization::McpServer(x) => {
+            x.enablement = provenance;
+        }
         ChildCustomization::Unknown(_) => {}
     }
 }
 
-fn apply_toggle(list: &mut [Customization], id: &str, enabled: bool) -> bool {
+fn apply_toggle(
+    list: &mut [Customization],
+    id: &str,
+    enablement: &[CustomizationEnablement],
+) -> bool {
     if let Some(container) = list.iter_mut().find(|c| customization_id(c) == Some(id)) {
-        set_container_enabled(container, enabled);
+        apply_container_enablement(container, enablement);
         return true;
     }
     for container in list.iter_mut() {
         if let Some(children) = container_children_mut(container) {
             if let Some(child) = children.iter_mut().find(|c| child_id_of(c) == Some(id)) {
-                set_child_enabled(child, enabled);
+                apply_child_enablement(child, enablement);
                 return true;
             }
         }
@@ -659,7 +699,7 @@ pub fn apply_action_to_session(state: &mut SessionState, action: &StateAction) -
             ReduceOutcome::Applied
         }
         StateAction::SessionCreationFailed(a) => {
-            state.lifecycle = SessionLifecycle::CreationFailed;
+            state.lifecycle = SessionLifecycle::Failed;
             state.creation_error = Some(a.error.clone());
             ReduceOutcome::Applied
         }
@@ -795,6 +835,31 @@ pub fn apply_action_to_session(state: &mut SessionState, action: &StateAction) -
             list.remove(idx);
             ReduceOutcome::Applied
         }
+        StateAction::SessionWorkingDirectoryReplaced(a) => {
+            let Some(list) = state.working_directories.as_mut() else {
+                return ReduceOutcome::NoOp;
+            };
+            let Some(idx) = list.iter().position(|directory| directory == &a.directory) else {
+                return ReduceOutcome::NoOp;
+            };
+            if list[..idx]
+                .iter()
+                .any(|directory| directory == &a.replacement)
+            {
+                list.remove(idx);
+                return ReduceOutcome::Applied;
+            }
+            let mut updated = Vec::with_capacity(list.len());
+            for (i, directory) in list.iter().enumerate() {
+                if i == idx {
+                    updated.push(a.replacement.clone());
+                } else if directory != &a.replacement {
+                    updated.push(directory.clone());
+                }
+            }
+            *list = updated;
+            ReduceOutcome::Applied
+        }
         StateAction::SessionInputNeededSet(a) => {
             let Some(action_id) = session_input_request_id(&a.request) else {
                 return ReduceOutcome::NoOp;
@@ -845,7 +910,7 @@ pub fn apply_action_to_session(state: &mut SessionState, action: &StateAction) -
             let Some(list) = state.customizations.as_mut() else {
                 return ReduceOutcome::NoOp;
             };
-            if apply_toggle(list, &a.id, a.enabled) {
+            if apply_toggle(list, &a.id, &a.enablement) {
                 ReduceOutcome::Applied
             } else {
                 ReduceOutcome::NoOp
@@ -1183,7 +1248,6 @@ pub fn apply_action_to_chat(state: &mut ChatState, action: &StateAction) -> Redu
             };
             part.response = Some(a.response);
             refresh_summary_status(state);
-            touch_chat_modified(state);
             ReduceOutcome::Applied
         }
         StateAction::ChatPendingMessageSet(a) => {
@@ -1191,7 +1255,7 @@ pub fn apply_action_to_chat(state: &mut ChatState, action: &StateAction) -> Redu
                 id: a.id.clone(),
                 message: a.message.clone(),
             };
-            match a.kind {
+            match &a.kind {
                 PendingMessageKind::Steering => {
                     state.steering_message = Some(entry);
                 }
@@ -1268,7 +1332,7 @@ fn apply_turn_started(state: &mut ChatState, a: &ChatTurnStartedAction) -> Reduc
         usage: None,
     });
     state.status = summary_status(state, None);
-    touch_chat_modified(state);
+    state.modified_at = a.started_at.clone();
     state.status = with_status_flag(state.status, SessionStatus::IsRead, false);
 
     if let Some(qmid) = &a.queued_message_id {
@@ -1320,7 +1384,7 @@ fn apply_tool_call_ready(state: &mut ChatState, a: &ChatToolCallReadyAction) -> 
             ToolCallState::Streaming(_)
             | ToolCallState::Running(_)
             | ToolCallState::PendingConfirmation(_) => {
-                if let Some(confirmed) = a.confirmed {
+                if let Some(confirmed) = a.confirmed.clone() {
                     ToolCallState::Running(ToolCallRunningState {
                         tool_call_id: base.tool_call_id,
                         tool_name: base.tool_name,
@@ -1411,7 +1475,10 @@ fn apply_tool_call_confirmed(
                 contributor,
                 meta,
                 invocation_message,
-                confirmed: a.confirmed.unwrap_or(ToolCallConfirmationReason::NotNeeded),
+                confirmed: match a.confirmed.clone() {
+                    Some(confirmed) => confirmed,
+                    None => ToolCallConfirmationReason::NotNeeded,
+                },
                 selected_option,
                 content: None,
             })
@@ -1425,7 +1492,10 @@ fn apply_tool_call_confirmed(
                 contributor,
                 meta,
                 invocation_message,
-                reason: a.reason.unwrap_or(ToolCallCancellationReason::Denied),
+                reason: match a.reason {
+                    Some(reason) => reason,
+                    None => ToolCallCancellationReason::Denied,
+                },
                 reason_message: a.reason_message.clone(),
                 user_suggestion: a.user_suggestion.clone(),
                 selected_option,
@@ -1665,7 +1735,6 @@ fn apply_truncated(state: &mut ChatState, turn_id: Option<&str>) -> ReduceOutcom
         }
     }
     state.active_turn = None;
-    touch_chat_modified(state);
     state.status = summary_status(state, None);
     ReduceOutcome::Applied
 }
@@ -1704,7 +1773,6 @@ fn apply_input_answer_changed(
     if answers.is_empty() {
         req.answers = None;
     }
-    touch_chat_modified(state);
     ReduceOutcome::Applied
 }
 
@@ -1751,7 +1819,9 @@ pub fn apply_action_to_terminal(state: &mut TerminalState, action: &StateAction)
             ReduceOutcome::Applied
         }
         StateAction::TerminalExited(a) => {
-            state.exit_code = a.exit_code;
+            state.lifecycle = TerminalLifecycleState::Exited(TerminalExitedLifecycleState {
+                exit_code: a.exit_code,
+            });
             ReduceOutcome::Applied
         }
         StateAction::TerminalCleared(_) => {
@@ -1809,10 +1879,10 @@ pub fn apply_action_to_changeset(
             // Carry `error` only when the new status is `Error` so we don't
             // leave a stale error sitting on a recovered changeset.
             if a.status == ChangesetStatus::Error {
-                state.status = a.status;
+                state.status = a.status.clone();
                 state.error = a.error.clone();
             } else {
-                state.status = a.status;
+                state.status = a.status.clone();
                 state.error = None;
             }
             ReduceOutcome::Applied
@@ -1853,7 +1923,6 @@ pub fn apply_action_to_changeset(
             if let Some(operations) = &a.operations {
                 state.operations = Some(operations.clone());
             }
-            state.error = a.error.clone();
             ReduceOutcome::Applied
         }
         StateAction::ChangesetOperationsChanged(a) => {
@@ -1870,10 +1939,10 @@ pub fn apply_action_to_changeset(
             // Carry `error` only when the new status is `Error` so we don't
             // leave a stale error on an operation that recovered or started running.
             if a.status == ChangesetOperationStatus::Error {
-                ops[idx].status = a.status;
+                ops[idx].status = a.status.clone();
                 ops[idx].error = a.error.clone();
             } else {
-                ops[idx].status = a.status;
+                ops[idx].status = a.status.clone();
                 ops[idx].error = None;
             }
             ReduceOutcome::Applied
@@ -1921,8 +1990,8 @@ pub fn apply_action_to_annotations(
                 return ReduceOutcome::NoOp;
             };
             let ann = &mut state.annotations[idx];
-            if let Some(turn_id) = &a.turn_id {
-                ann.turn_id = turn_id.clone();
+            if let Some(origin) = &a.origin {
+                ann.origin = origin.clone();
             }
             if let Some(resource) = &a.resource {
                 ann.resource = resource.clone();
@@ -1998,7 +2067,84 @@ pub fn apply_action_to_resource_watch(
     }
 }
 
+/// Apply a [`StateAction`] to an [`AutomationCatalogState`] in place.
+pub fn apply_action_to_automation(
+    state: &mut AutomationCatalogState,
+    action: &StateAction,
+) -> ReduceOutcome {
+    match action {
+        StateAction::AutomationCreateRequested(_) | StateAction::AutomationUpdateRequested(_) => {
+            ReduceOutcome::NoOp
+        }
+        StateAction::AutomationSet(a) => {
+            if let Some(index) = state
+                .automations
+                .iter()
+                .position(|automation| automation.resource == a.automation.resource)
+            {
+                state.automations[index] = a.automation.clone();
+            } else {
+                state.automations.push(a.automation.clone());
+            }
+            ReduceOutcome::Applied
+        }
+        StateAction::AutomationRemoved(a) => {
+            let Some(index) = state
+                .automations
+                .iter()
+                .position(|automation| automation.resource == a.resource)
+            else {
+                return ReduceOutcome::NoOp;
+            };
+            state.automations.remove(index);
+            ReduceOutcome::Applied
+        }
+        _ => ReduceOutcome::OutOfScope,
+    }
+}
+
+/// Apply a [`StateAction`] to an [`AutomationRunState`] in place.
+pub fn apply_action_to_automation_run(
+    state: &mut AutomationRunState,
+    action: &StateAction,
+) -> ReduceOutcome {
+    match action {
+        StateAction::AutomationRunLifecycleChanged(a) => {
+            state.lifecycle = a.lifecycle.clone();
+            ReduceOutcome::Applied
+        }
+        StateAction::AutomationRunSessionSet(a) => {
+            if state.sessions.contains(&a.session) {
+                return ReduceOutcome::NoOp;
+            }
+            state.sessions.push(a.session.clone());
+            ReduceOutcome::Applied
+        }
+        StateAction::AutomationRunSessionRemoved(a) => {
+            let Some(index) = state
+                .sessions
+                .iter()
+                .position(|session| session == &a.session)
+            else {
+                return ReduceOutcome::NoOp;
+            };
+            state.sessions.remove(index);
+            if state.primary_session.as_ref() == Some(&a.session) {
+                state.primary_session = None;
+            }
+            ReduceOutcome::Applied
+        }
+        StateAction::AutomationRunPrimarySessionChanged(a) => {
+            state.primary_session = a.primary_session.clone();
+            ReduceOutcome::Applied
+        }
+        StateAction::AutomationRunCancelRequested(_) => ReduceOutcome::NoOp,
+        _ => ReduceOutcome::OutOfScope,
+    }
+}
+
 #[cfg(test)]
+#[allow(clippy::panic, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use ahp_types::state::{
@@ -2024,6 +2170,7 @@ mod tests {
             title: String::new(),
             status: SessionStatus::Idle.bits(),
             activity: None,
+            origin: None,
             project: None,
             working_directories: None,
             annotations: None,
@@ -2129,6 +2276,66 @@ mod tests {
     }
 
     #[test]
+    fn turn_complete_rejects_invalid_timestamp_without_mutating_state() {
+        let mut state = empty_chat("copilot:/s1/chat/1");
+        state.active_turn = Some(ActiveTurn {
+            id: "t1".into(),
+            started_at: "not-a-timestamp".into(),
+            message: user_message("hi"),
+            response_parts: Vec::new(),
+            usage: None,
+        });
+        state.status = SessionStatus::InProgress.bits();
+        let original = state.clone();
+        let action = StateAction::ChatTurnComplete(ahp_types::actions::ChatTurnCompleteAction {
+            turn_id: "t1".into(),
+            duration: 1000,
+            meta: None,
+        });
+
+        let outcome = apply_action_to_chat(&mut state, &action);
+
+        assert!(matches!(
+            outcome,
+            ReduceOutcome::Invalid(ReduceError::InvalidTimestamp { ref timestamp, .. })
+                if timestamp == "not-a-timestamp"
+        ));
+        assert_eq!(state, original);
+    }
+
+    #[test]
+    fn turn_complete_rejects_timestamp_overflow_without_mutating_state() {
+        let started_at = format!("{:.9}", Timestamp::MAX);
+        let mut state = empty_chat("copilot:/s1/chat/1");
+        state.active_turn = Some(ActiveTurn {
+            id: "t1".into(),
+            started_at: started_at.clone(),
+            message: user_message("hi"),
+            response_parts: Vec::new(),
+            usage: None,
+        });
+        state.status = SessionStatus::InProgress.bits();
+        let original = state.clone();
+        let action = StateAction::ChatTurnComplete(ahp_types::actions::ChatTurnCompleteAction {
+            turn_id: "t1".into(),
+            duration: 1,
+            meta: None,
+        });
+
+        let outcome = apply_action_to_chat(&mut state, &action);
+
+        assert!(matches!(
+            outcome,
+            ReduceOutcome::Invalid(ReduceError::TimestampArithmetic {
+                ref timestamp,
+                duration_ms: 1,
+                ..
+            }) if timestamp == &started_at
+        ));
+        assert_eq!(state, original);
+    }
+
+    #[test]
     fn session_reducer_handles_ready_and_chat_catalog_actions() {
         let mut s = empty_session("copilot:/s1");
         let ready = StateAction::SessionReady(ahp_types::actions::SessionReadyAction {});
@@ -2221,10 +2428,13 @@ mod tests {
             cols: None,
             rows: None,
             content: Vec::new(),
-            exit_code: None,
+            lifecycle: TerminalLifecycleState::Running(
+                ahp_types::state::TerminalRunningLifecycleState {},
+            ),
             claim: ahp_types::state::TerminalClaim::Session(
                 ahp_types::state::TerminalSessionClaim {
                     session: "session:/s1".into(),
+                    chat: "chat:/c1".into(),
                     turn_id: None,
                     tool_call_id: None,
                 },
@@ -2267,16 +2477,6 @@ mod tests {
             }
             other => other,
         }
-    }
-
-    const MOCK_NOW: i64 = 9999;
-
-    fn set_mock_time() {
-        MOCK_NOW_MS.with(|c| c.set(Some(MOCK_NOW)));
-    }
-
-    fn clear_mock_time() {
-        MOCK_NOW_MS.with(|c| c.set(None));
     }
 
     /// Load all JSON fixtures from `types/test-cases/reducers/` and run
@@ -2324,8 +2524,6 @@ mod tests {
 
         let mut passed = 0usize;
         let skipped = 0usize;
-
-        set_mock_time();
 
         for entry in &entries {
             let path = entry.path();
@@ -2448,6 +2646,22 @@ mod tests {
                     &file_name,
                     description,
                 ),
+                "automation" => run_fixture::<AutomationCatalogState>(
+                    initial,
+                    expected,
+                    &parsed_actions,
+                    apply_action_to_automation,
+                    &file_name,
+                    description,
+                ),
+                "automationRun" => run_fixture::<AutomationRunState>(
+                    initial,
+                    expected,
+                    &parsed_actions,
+                    apply_action_to_automation_run,
+                    &file_name,
+                    description,
+                ),
                 other => {
                     panic!("{file_name}: unknown reducer type '{other}'");
                 }
@@ -2455,8 +2669,6 @@ mod tests {
 
             passed += 1;
         }
-
-        clear_mock_time();
 
         eprintln!(
             "Fixture results: {passed} passed, {skipped} skipped, {} total",

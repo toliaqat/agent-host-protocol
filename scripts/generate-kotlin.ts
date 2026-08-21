@@ -35,6 +35,10 @@ import fs from 'fs';
 import path from 'path';
 import { findProtocolSourceFiles } from './find-protocol-sources.js';
 import { readProtocolVersions } from './read-protocol-versions.js';
+import {
+  discriminatedUnionAllowsUnknown,
+  getEnumCompatibility,
+} from './enum-compatibility.js';
 
 const GENERATED_HEADER =
   '// Generated from types/*.ts — do not edit\n\n' +
@@ -54,6 +58,7 @@ const GENERATED_HEADER =
   'import kotlinx.serialization.json.JsonObject\n' +
   'import kotlinx.serialization.json.JsonPrimitive\n' +
   'import kotlinx.serialization.json.buildJsonObject\n' +
+  'import kotlinx.serialization.json.jsonObject\n' +
   'import kotlinx.serialization.json.contentOrNull\n';
 
 const PACKAGE = 'com.microsoft.agenthostprotocol.generated';
@@ -86,7 +91,7 @@ function snakeToCamel(s: string): string {
 const KOTLIN_RESERVED_KEYWORDS = new Set([
   // Hard keywords
   'as', 'break', 'class', 'continue', 'do', 'else', 'false', 'for', 'fun',
-  'if', 'in', 'interface', 'is', 'null', 'object', 'package', 'return',
+  'if', 'import', 'in', 'interface', 'is', 'null', 'object', 'package', 'return',
   'super', 'this', 'throw', 'true', 'try', 'typealias', 'typeof', 'val',
   'var', 'when', 'while',
 ]);
@@ -148,6 +153,7 @@ function mapType(tsType: string): string {
     tsType === 'RootState | SessionState | TerminalState | ChangesetState | AnnotationsState' ||
     tsType === 'RootState | SessionState | TerminalState | ChangesetState | ResourceWatchState | AnnotationsState' ||
     tsType === 'RootState | SessionState | TerminalState | ChangesetState | ResourceWatchState | AnnotationsState | ChatState' ||
+    tsType === 'RootState | SessionState | TerminalState | ChangesetState | ResourceWatchState | AnnotationsState | ChatState | AutomationCatalogState | AutomationRunState' ||
     tsType === 'RootState | SessionState | ChatState' ||
     tsType === 'RootState | SessionState | ChatState | TerminalState' ||
     tsType === 'RootState | SessionState | ChatState | TerminalState | ChangesetState' ||
@@ -348,6 +354,7 @@ function generateKotlinEnum(enumDecl: EnumDeclaration): string {
   const desc = enumDecl.getJsDocs()[0]?.getDescription().trim();
   const values = enumDecl.getMembers().map(m => m.getValue());
   const isNumeric = values.every(v => typeof v === 'number');
+  const isNonexhaustive = getEnumCompatibility(enumDecl) === 'nonexhaustive';
 
   // Bitset enums (JSDoc convention "Bitset of …") → `value class` so OR'd
   // combinations with unknown bits decode/encode losslessly.
@@ -402,6 +409,38 @@ function generateKotlinEnum(enumDecl: EnumDeclaration): string {
     lines.push('    }');
     lines.push(`    override fun deserialize(decoder: Decoder): ${name} =`);
     lines.push(`        ${name}(decoder.decodeLong().toUInt())`);
+    lines.push('}');
+    return lines.join('\n');
+  }
+
+  if (isNonexhaustive) {
+    const rawType = isNumeric ? 'Long' : 'String';
+    const primitiveKind = isNumeric ? 'PrimitiveKind.LONG' : 'PrimitiveKind.STRING';
+    const encode = isNumeric ? 'encoder.encodeLong(value.rawValue)' : 'encoder.encodeString(value.rawValue)';
+    const decode = isNumeric ? 'decoder.decodeLong()' : 'decoder.decodeString()';
+    lines.push(`@Serializable(with = ${name}Serializer::class)`);
+    lines.push('@JvmInline');
+    lines.push(`value class ${name}(val rawValue: ${rawType}) {`);
+    lines.push('    companion object {');
+    for (const member of enumDecl.getMembers()) {
+      const memberName = toScreamingSnake(member.getName());
+      const memberDoc = member.getJsDocs()[0]?.getDescription().trim();
+      if (memberDoc) {
+        lines.push(...emitKDoc(memberDoc, '        '));
+      }
+      lines.push(`        val ${memberName}: ${name} = ${name}(${JSON.stringify(member.getValue())})`);
+    }
+    lines.push('    }');
+    lines.push('}');
+    lines.push('');
+    lines.push(`internal object ${name}Serializer : KSerializer<${name}> {`);
+    lines.push(`    override val descriptor: SerialDescriptor =`);
+    lines.push(`        PrimitiveSerialDescriptor("${name}", ${primitiveKind})`);
+    lines.push(`    override fun serialize(encoder: Encoder, value: ${name}) {`);
+    lines.push(`        ${encode}`);
+    lines.push('    }');
+    lines.push(`    override fun deserialize(decoder: Decoder): ${name} =`);
+    lines.push(`        ${name}(${decode})`);
     lines.push('}');
     return lines.join('\n');
   }
@@ -483,6 +522,10 @@ interface UnionConfig {
    * on the same set of state-channel unions.
    */
   unknown?: boolean;
+  /** Discriminator enum when a generated wrapper lacks the field itself. */
+  discriminatorEnum?: string;
+  /** Force the sealed case's discriminator when serializing its payload. */
+  injectDiscriminantOnSerialize?: boolean;
 }
 
 /**
@@ -496,7 +539,14 @@ interface UnionConfig {
  * `structName` for the sealed-interface declaration but preserve every entry
  * in the deserializer switch.
  */
-function generateDiscriminatedUnion(config: UnionConfig): string {
+function generateDiscriminatedUnion(project: Project, config: UnionConfig): string {
+  const unknown = discriminatedUnionAllowsUnknown(
+    project,
+    config.discriminantField,
+    config.variants.map(variant => variant.structName),
+    config.unknown,
+    config.discriminatorEnum,
+  );
   const lines: string[] = [];
 
   lines.push(`@Serializable(with = ${config.name}Serializer::class)`);
@@ -514,7 +564,7 @@ function generateDiscriminatedUnion(config: UnionConfig): string {
     lines.push(`@JvmInline`);
     lines.push(`value class ${config.name}${v.caseName}(val value: ${v.structName}) : ${config.name}`);
   }
-  if (config.unknown) {
+  if (unknown) {
     lines.push(`/**`);
     lines.push(` * Forward-compat catch-all for unknown ${config.name} discriminators.`);
     lines.push(' *');
@@ -540,7 +590,7 @@ function generateDiscriminatedUnion(config: UnionConfig): string {
   lines.push('        val obj = element as? JsonObject');
   lines.push(`            ?: error("Expected JsonObject for ${config.name}")`);
   lines.push(`        val discriminant = (obj[${JSON.stringify(config.discriminantField)}] as? JsonPrimitive)?.content`);
-  if (config.unknown) {
+  if (unknown) {
     lines.push(`            ?: return ${config.name}Unknown(obj)`);
   } else {
     lines.push(`            ?: error("Missing ${config.discriminantField} discriminator on ${config.name}")`);
@@ -550,7 +600,7 @@ function generateDiscriminatedUnion(config: UnionConfig): string {
     const variantClass = `${config.name}${(byStruct.get(v.structName) ?? v).caseName}`;
     lines.push(`            ${JSON.stringify(v.discriminantValue)} -> ${variantClass}(input.json.decodeFromJsonElement(${v.structName}.serializer(), element))`);
   }
-  if (config.unknown) {
+  if (unknown) {
     lines.push(`            else -> ${config.name}Unknown(obj)`);
   } else {
     lines.push(`            else -> error("Unknown ${config.name} discriminator: $discriminant")`);
@@ -566,11 +616,25 @@ function generateDiscriminatedUnion(config: UnionConfig): string {
     const variantClass = `${config.name}${v.caseName}`;
     lines.push(`            is ${variantClass} -> output.json.encodeToJsonElement(${v.structName}.serializer(), value.value)`);
   }
-  if (config.unknown) {
+  if (unknown) {
     lines.push(`            is ${config.name}Unknown -> value.raw`);
   }
   lines.push('        }');
-  lines.push('        output.encodeJsonElement(element)');
+  if (config.injectDiscriminantOnSerialize) {
+    lines.push('        val encodedObject = element.jsonObject.toMutableMap()');
+    lines.push('        val discriminant = when (value) {');
+    for (const v of byStruct.values()) {
+      lines.push(`            is ${config.name}${v.caseName} -> ${JSON.stringify(v.discriminantValue)}`);
+    }
+    if (unknown) {
+      lines.push(`            is ${config.name}Unknown -> null`);
+    }
+    lines.push('        }');
+    lines.push(`        if (discriminant != null) encodedObject[${JSON.stringify(config.discriminantField)}] = JsonPrimitive(discriminant)`);
+    lines.push('        output.encodeJsonElement(JsonObject(encodedObject))');
+  } else {
+    lines.push('        output.encodeJsonElement(element)');
+  }
   lines.push('    }');
   lines.push('}');
 
@@ -767,8 +831,7 @@ internal object ToolInputSerializer : KSerializer<ToolInput> {
 
 function generateSnapshotState(): string {
   return `/**
- * The state payload of a snapshot — root, session, chat, terminal, changeset,
- * resource-watch, annotations, or content state.
+ * The state payload of a snapshot.
  */
 @Serializable(with = SnapshotStateSerializer::class)
 sealed interface SnapshotState {
@@ -779,6 +842,8 @@ sealed interface SnapshotState {
     @JvmInline value class Changeset(val value: ChangesetState) : SnapshotState
     @JvmInline value class ResourceWatch(val value: ResourceWatchState) : SnapshotState
     @JvmInline value class Annotations(val value: AnnotationsState) : SnapshotState
+    @JvmInline value class Automations(val value: AutomationCatalogState) : SnapshotState
+    @JvmInline value class AutomationRun(val value: AutomationRunState) : SnapshotState
 }
 
 internal object SnapshotStateSerializer : KSerializer<SnapshotState> {
@@ -791,7 +856,9 @@ internal object SnapshotStateSerializer : KSerializer<SnapshotState> {
         val element = input.decodeJsonElement()
         val obj = element as? JsonObject
             ?: error("Expected JsonObject for SnapshotState")
-        // Try the most distinctive shape first. SessionState has required
+        // Try the most distinctive shape first. AutomationRunState has required
+        // \`automation\`, \`origin\`, and \`sessions\`; AutomationCatalogState has
+        // required \`automations\`; SessionState has required
         // \`lifecycle\`; ChatState has required \`turns\`; ChangesetState has
         // required \`status\` + \`files\`; ResourceWatchState has required
         // \`root\` + \`recursive\`; AnnotationsState has required \`annotations\`
@@ -799,6 +866,10 @@ internal object SnapshotStateSerializer : KSerializer<SnapshotState> {
         // key); TerminalState has required \`content\`; RootState is the
         // catch-all.
         return when {
+            obj.containsKey("automation") && obj.containsKey("origin") && obj.containsKey("sessions") ->
+                SnapshotState.AutomationRun(input.json.decodeFromJsonElement(AutomationRunState.serializer(), element))
+            obj.containsKey("automations") ->
+                SnapshotState.Automations(input.json.decodeFromJsonElement(AutomationCatalogState.serializer(), element))
             obj.containsKey("lifecycle") -> SnapshotState.Session(input.json.decodeFromJsonElement(SessionState.serializer(), element))
             obj.containsKey("turns") -> SnapshotState.Chat(input.json.decodeFromJsonElement(ChatState.serializer(), element))
             obj.containsKey("status") && obj.containsKey("files") ->
@@ -824,6 +895,8 @@ internal object SnapshotStateSerializer : KSerializer<SnapshotState> {
             is SnapshotState.Changeset -> output.json.encodeToJsonElement(ChangesetState.serializer(), value.value)
             is SnapshotState.ResourceWatch -> output.json.encodeToJsonElement(ResourceWatchState.serializer(), value.value)
             is SnapshotState.Annotations -> output.json.encodeToJsonElement(AnnotationsState.serializer(), value.value)
+            is SnapshotState.Automations -> output.json.encodeToJsonElement(AutomationCatalogState.serializer(), value.value)
+            is SnapshotState.AutomationRun -> output.json.encodeToJsonElement(AutomationRunState.serializer(), value.value)
         }
         output.encodeJsonElement(element)
     }
@@ -900,9 +973,13 @@ const STATE_ENUMS = [
   'ToolCallRiskAssessmentStatus',
   'ToolCallCancellationReason', 'ConfirmationOptionKind',
   'ToolCallContributorKind',
-  'ToolResultContentType', 'CustomizationType', 'CustomizationLoadStatus', 'TerminalClaimKind',
+  'ToolResultContentType', 'CustomizationType', 'CustomizationEnablementKind', 'CustomizationLoadStatus',
+  'TerminalClaimKind', 'TerminalLifecycleStatus',
   'McpServerStatus', 'McpAuthRequiredReason',
   'ChangesetStatus', 'ChangesetOperationStatus', 'ChangesetOperationScope', 'ResourceChangeType',
+  'SessionOriginKind',
+  'AutomationOperation', 'AutomationMisfirePolicy', 'AutomationTriggerKind',
+  'AutomationRunStatus', 'AutomationRunOriginKind',
 ];
 
 const STATE_STRUCTS = [
@@ -952,13 +1029,25 @@ const STATE_STRUCTS = [
   'McpServerErrorState', 'McpServerStoppedState', 'McpOAuthClient', 'McpAuthRequirement',
   'ToolCallClientContributor', 'ToolCallMcpContributor',
   'FileEdit', 'TerminalCommandResult', 'TerminalInfo',
-  'TerminalClientClaim', 'TerminalSessionClaim', 'TerminalState',
+  'TerminalClientClaim', 'TerminalSessionClaim',
+  'TerminalRunningLifecycleState', 'TerminalExitedLifecycleState', 'TerminalState',
   'TerminalUnclassifiedPart', 'TerminalCommandPart',
   'UsageInfo', 'ErrorInfo', 'Snapshot',
   'Changeset', 'ChangesetCapabilities', 'ChangesetState', 'ChangesetFile', 'ChangesetOperation',
-  'AnnotationsSummary', 'AnnotationsState', 'Annotation', 'AnnotationEntry',
+  'AnnotationsSummary', 'AnnotationsState', 'AnnotationOrigin', 'Annotation', 'AnnotationEntry',
   'TelemetryCapabilities',
   'ResourceWatchState', 'ResourceChange',
+  'AutomationSessionOrigin', 'AutomationSchedule',
+  'AutomationScheduleTrigger', 'AutomationEventTrigger',
+  'AutomationTriggerEventDefinition', 'AutomationTriggerDefinition',
+  'AutomationSessionTemplate', 'AutomationDefinition',
+  'AutomationDefinitionPatch',
+  'AutomationState', 'AutomationCatalogState',
+  'AutomationManualRunOrigin', 'AutomationTriggeredRunOrigin',
+  'AutomationPendingRunLifecycle', 'AutomationRunningRunLifecycle',
+  'AutomationCompletedRunLifecycle',
+  'AutomationFailedRunLifecycle', 'AutomationCancelledRunLifecycle',
+  'AutomationRunSummary', 'AutomationRunState',
 ];
 
 const RESPONSE_PART_UNION: UnionConfig = {
@@ -1211,6 +1300,15 @@ const TOOL_CALL_RISK_ASSESSMENT_UNION: UnionConfig = {
   unknown: true,
 };
 
+const TERMINAL_LIFECYCLE_STATE_UNION: UnionConfig = {
+  name: 'TerminalLifecycleState',
+  discriminantField: 'status',
+  variants: [
+    { caseName: 'Running', structName: 'TerminalRunningLifecycleState', discriminantValue: 'running' },
+    { caseName: 'Exited', structName: 'TerminalExitedLifecycleState', discriminantValue: 'exited' },
+  ],
+};
+
 const SESSION_INPUT_REQUEST_UNION: UnionConfig = {
   name: 'SessionInputRequest',
   discriminantField: 'kind',
@@ -1221,6 +1319,48 @@ const SESSION_INPUT_REQUEST_UNION: UnionConfig = {
     { caseName: 'ToolAuthentication', structName: 'SessionToolAuthenticationRequest', discriminantValue: 'toolAuthentication' },
   ],
   unknown: true,
+};
+
+const SESSION_ORIGIN_UNION: UnionConfig = {
+  name: 'SessionOrigin',
+  discriminantField: 'kind',
+  variants: [
+    { caseName: 'Automation', structName: 'AutomationSessionOrigin', discriminantValue: 'automation' },
+  ],
+  injectDiscriminantOnSerialize: true,
+};
+
+const AUTOMATION_TRIGGER_UNION: UnionConfig = {
+  name: 'AutomationTrigger',
+  discriminantField: 'kind',
+  variants: [
+    { caseName: 'Schedule', structName: 'AutomationScheduleTrigger', discriminantValue: 'schedule' },
+    { caseName: 'Event', structName: 'AutomationEventTrigger', discriminantValue: 'event' },
+  ],
+  injectDiscriminantOnSerialize: true,
+};
+
+const AUTOMATION_RUN_ORIGIN_UNION: UnionConfig = {
+  name: 'AutomationRunOrigin',
+  discriminantField: 'kind',
+  variants: [
+    { caseName: 'Manual', structName: 'AutomationManualRunOrigin', discriminantValue: 'manual' },
+    { caseName: 'Trigger', structName: 'AutomationTriggeredRunOrigin', discriminantValue: 'trigger' },
+  ],
+  injectDiscriminantOnSerialize: true,
+};
+
+const AUTOMATION_RUN_LIFECYCLE_UNION: UnionConfig = {
+  name: 'AutomationRunLifecycle',
+  discriminantField: 'status',
+  variants: [
+    { caseName: 'Pending', structName: 'AutomationPendingRunLifecycle', discriminantValue: 'pending' },
+    { caseName: 'Running', structName: 'AutomationRunningRunLifecycle', discriminantValue: 'running' },
+    { caseName: 'Completed', structName: 'AutomationCompletedRunLifecycle', discriminantValue: 'completed' },
+    { caseName: 'Failed', structName: 'AutomationFailedRunLifecycle', discriminantValue: 'failed' },
+    { caseName: 'Cancelled', structName: 'AutomationCancelledRunLifecycle', discriminantValue: 'cancelled' },
+  ],
+  injectDiscriminantOnSerialize: true,
 };
 
 function generateStateFile(project: Project): string {
@@ -1258,6 +1398,11 @@ function generateStateFile(project: Project): string {
     }
   }
 
+  lines.push('// ─── Customization Enablement Union ─────────────────────────────────────');
+  lines.push('');
+  lines.push(generateCustomizationEnablementKotlin());
+  lines.push('');
+
   lines.push('// ─── Tool Input ──────────────────────────────────────────────────────────────');
   lines.push('');
   lines.push(generateToolInput());
@@ -1267,37 +1412,47 @@ function generateStateFile(project: Project): string {
   lines.push('');
   lines.push(generateChatOriginKotlin());
   lines.push('');
-  lines.push(generateDiscriminatedUnion(RESPONSE_PART_UNION));
+  lines.push(generateDiscriminatedUnion(project, RESPONSE_PART_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_STATE_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_STATE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_CONFIRMATION_STATE_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_CONFIRMATION_STATE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TERMINAL_CLAIM_UNION));
+  lines.push(generateDiscriminatedUnion(project, TERMINAL_CLAIM_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TERMINAL_CONTENT_PART_UNION));
+  lines.push(generateDiscriminatedUnion(project, TERMINAL_CONTENT_PART_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(SESSION_INPUT_QUESTION_UNION));
+  lines.push(generateDiscriminatedUnion(project, SESSION_INPUT_QUESTION_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(SESSION_INPUT_ANSWER_VALUE_UNION));
+  lines.push(generateDiscriminatedUnion(project, SESSION_INPUT_ANSWER_VALUE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(SESSION_INPUT_ANSWER_UNION));
+  lines.push(generateDiscriminatedUnion(project, SESSION_INPUT_ANSWER_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(MESSAGE_ATTACHMENT_UNION));
+  lines.push(generateDiscriminatedUnion(project, MESSAGE_ATTACHMENT_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CUSTOMIZATION_UNION));
+  lines.push(generateDiscriminatedUnion(project, CUSTOMIZATION_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CHILD_CUSTOMIZATION_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHILD_CUSTOMIZATION_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CUSTOMIZATION_LOAD_STATE_UNION));
+  lines.push(generateDiscriminatedUnion(project, CUSTOMIZATION_LOAD_STATE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(MCP_SERVER_STATUS_UNION));
+  lines.push(generateDiscriminatedUnion(project, MCP_SERVER_STATUS_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_CONTRIBUTOR_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_CONTRIBUTOR_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_RISK_ASSESSMENT_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_RISK_ASSESSMENT_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(SESSION_INPUT_REQUEST_UNION));
+  lines.push(generateDiscriminatedUnion(project, TERMINAL_LIFECYCLE_STATE_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, SESSION_INPUT_REQUEST_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, SESSION_ORIGIN_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, AUTOMATION_TRIGGER_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, AUTOMATION_RUN_ORIGIN_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, AUTOMATION_RUN_LIFECYCLE_UNION));
   lines.push('');
   lines.push(generateToolResultContentUnion());
   lines.push('');
@@ -1347,6 +1502,7 @@ const ACTION_VARIANTS: { type: string; caseName: string; tsInterface: string }[]
   { type: 'session/activeClientRemoved', caseName: 'SessionActiveClientRemoved', tsInterface: 'SessionActiveClientRemovedAction' },
   { type: 'session/workingDirectorySet', caseName: 'SessionWorkingDirectorySet', tsInterface: 'SessionWorkingDirectorySetAction' },
   { type: 'session/workingDirectoryRemoved', caseName: 'SessionWorkingDirectoryRemoved', tsInterface: 'SessionWorkingDirectoryRemovedAction' },
+  { type: 'session/workingDirectoryReplaced', caseName: 'SessionWorkingDirectoryReplaced', tsInterface: 'SessionWorkingDirectoryReplacedAction' },
   { type: 'chat/workingDirectorySet', caseName: 'ChatWorkingDirectorySet', tsInterface: 'ChatWorkingDirectorySetAction' },
   { type: 'chat/workingDirectoryRemoved', caseName: 'ChatWorkingDirectoryRemoved', tsInterface: 'ChatWorkingDirectoryRemovedAction' },
   { type: 'session/inputNeededSet', caseName: 'SessionInputNeededSet', tsInterface: 'SessionInputNeededSetAction' },
@@ -1396,6 +1552,15 @@ const ACTION_VARIANTS: { type: string; caseName: string; tsInterface: string }[]
   { type: 'terminal/commandExecuted', caseName: 'TerminalCommandExecuted', tsInterface: 'TerminalCommandExecutedAction' },
   { type: 'terminal/commandFinished', caseName: 'TerminalCommandFinished', tsInterface: 'TerminalCommandFinishedAction' },
   { type: 'resourceWatch/changed', caseName: 'ResourceWatchChanged', tsInterface: 'ResourceWatchChangedAction' },
+  { type: 'automation/createRequested', caseName: 'AutomationCreateRequested', tsInterface: 'AutomationCreateRequestedAction' },
+  { type: 'automation/updateRequested', caseName: 'AutomationUpdateRequested', tsInterface: 'AutomationUpdateRequestedAction' },
+  { type: 'automation/set', caseName: 'AutomationSet', tsInterface: 'AutomationSetAction' },
+  { type: 'automation/removed', caseName: 'AutomationRemoved', tsInterface: 'AutomationRemovedAction' },
+  { type: 'automationRun/lifecycleChanged', caseName: 'AutomationRunLifecycleChanged', tsInterface: 'AutomationRunLifecycleChangedAction' },
+  { type: 'automationRun/sessionSet', caseName: 'AutomationRunSessionSet', tsInterface: 'AutomationRunSessionSetAction' },
+  { type: 'automationRun/sessionRemoved', caseName: 'AutomationRunSessionRemoved', tsInterface: 'AutomationRunSessionRemovedAction' },
+  { type: 'automationRun/primarySessionChanged', caseName: 'AutomationRunPrimarySessionChanged', tsInterface: 'AutomationRunPrimarySessionChangedAction' },
+  { type: 'automationRun/cancelRequested', caseName: 'AutomationRunCancelRequested', tsInterface: 'AutomationRunCancelRequestedAction' },
 ];
 
 /** Merged data class for the approved/denied tool call confirmed action. */
@@ -1556,10 +1721,14 @@ const COMMAND_ENUMS = ['ReconnectResultType', 'ChatSourceKind', 'ContentEncoding
 
 const COMMAND_STRUCTS = [
   'InitializeParams', 'InitializeResult',
-  'ClientCapabilities', 'Implementation',
+  'ClientCapabilities', 'AutomationCapabilities',
+  'AutomationCreateCapability',
+  'AutomationScheduleCapabilities',
+  'AutomationRunCancellationCapability',
+  'Implementation',
   'ReconnectParams', 'ReconnectReplayResult', 'ReconnectSnapshotResult',
   'SubscribeParams', 'SubscribeView', 'SubscriptionDeliveryOptions', 'SubscribeResult',
-  'SessionForkSource', 'CreateSessionParams', 'DisposeSessionParams',
+  'CreateSessionParams', 'DisposeSessionParams',
   'CreateChatParams', 'DisposeChatParams',
   'ListSessionsParams', 'ListSessionsResult',
   'ResourceReadParams', 'ResourceReadResult',
@@ -1583,6 +1752,9 @@ const COMMAND_STRUCTS = [
   'CompletionsParams', 'CompletionItem', 'CompletionsResult',
   'InvokeChangesetOperationParams', 'InvokeChangesetOperationResult',
   'ChangesetOperationFollowUp',
+  'ListAutomationTriggerDefinitionsParams', 'ListAutomationTriggerDefinitionsResult',
+  'RunAutomationParams', 'RunAutomationResult',
+  'FetchAutomationRunsParams', 'FetchAutomationRunsResult',
 ];
 
 const RECONNECT_RESULT_UNION: UnionConfig = {
@@ -1602,6 +1774,76 @@ const CHAT_SOURCE_UNION: UnionConfig = {
     { caseName: 'SideChat', structName: 'SideChatSource', discriminantValue: 'sideChat' },
   ],
 };
+
+function generateCustomizationEnablementKotlin(): string {
+  return `/**
+ * A single explicit customization enablement decision.
+ */
+@Serializable(with = CustomizationEnablementSerializer::class)
+sealed interface CustomizationEnablement {
+    @JvmInline value class Global(val value: CustomizationEnablementGlobal) : CustomizationEnablement
+    @JvmInline value class Workspace(val value: CustomizationEnablementWorkspace) : CustomizationEnablement
+    @JvmInline value class Session(val value: CustomizationEnablementSession) : CustomizationEnablement
+}
+
+@Serializable
+data class CustomizationEnablementGlobal(
+    val enabled: Boolean,
+    val kind: String = "global",
+)
+
+@Serializable
+data class CustomizationEnablementWorkspace(
+    val uri: URI,
+    val enabled: Boolean,
+    val kind: String = "workspace",
+)
+
+@Serializable
+data class CustomizationEnablementSession(
+    val enabled: Boolean,
+    val kind: String = "session",
+)
+
+internal object CustomizationEnablementSerializer : KSerializer<CustomizationEnablement> {
+    override val descriptor: SerialDescriptor =
+        buildClassSerialDescriptor("CustomizationEnablement")
+
+    override fun deserialize(decoder: Decoder): CustomizationEnablement {
+        val input = decoder as? JsonDecoder
+            ?: error("CustomizationEnablement can only be deserialized from JSON")
+        val element = input.decodeJsonElement()
+        val obj = element as? JsonObject
+            ?: error("Expected JsonObject for CustomizationEnablement")
+        return when ((obj["kind"] as? JsonPrimitive)?.contentOrNull) {
+            "global" -> CustomizationEnablement.Global(
+                input.json.decodeFromJsonElement(CustomizationEnablementGlobal.serializer(), element),
+            )
+            "workspace" -> CustomizationEnablement.Workspace(
+                input.json.decodeFromJsonElement(CustomizationEnablementWorkspace.serializer(), element),
+            )
+            "session" -> CustomizationEnablement.Session(
+                input.json.decodeFromJsonElement(CustomizationEnablementSession.serializer(), element),
+            )
+            else -> error("Unknown CustomizationEnablement kind")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CustomizationEnablement) {
+        val output = encoder as? JsonEncoder
+            ?: error("CustomizationEnablement can only be serialized to JSON")
+        val element: JsonElement = when (value) {
+            is CustomizationEnablement.Global ->
+                output.json.encodeToJsonElement(CustomizationEnablementGlobal.serializer(), value.value)
+            is CustomizationEnablement.Workspace ->
+                output.json.encodeToJsonElement(CustomizationEnablementWorkspace.serializer(), value.value)
+            is CustomizationEnablement.Session ->
+                output.json.encodeToJsonElement(CustomizationEnablementSession.serializer(), value.value)
+        }
+        output.encodeJsonElement(element)
+    }
+}`;
+}
 
 /**
  * ChangesetOperationTarget — TS discriminated union over `{ kind: "resource" }`
@@ -1721,12 +1963,12 @@ function generateCommandsFile(project: Project): string {
 
   lines.push('// ─── ChatSource Union ───────────────────────────────────────────────────────');
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CHAT_SOURCE_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHAT_SOURCE_UNION));
   lines.push('');
 
   lines.push('// ─── ReconnectResult Union ──────────────────────────────────────────────────');
   lines.push('');
-  lines.push(generateDiscriminatedUnion(RECONNECT_RESULT_UNION));
+  lines.push(generateDiscriminatedUnion(project, RECONNECT_RESULT_UNION));
   lines.push('');
 
   lines.push('// ─── Changeset Operation Unions ─────────────────────────────────────────────');
@@ -1839,8 +2081,7 @@ function generateErrorsFile(project: Project): string {
   lines.push('    const val TURN_IN_PROGRESS: Int = -32004');
   lines.push('    /** The server cannot speak any of the protocol versions offered by the client */');
   lines.push('    const val UNSUPPORTED_PROTOCOL_VERSION: Int = -32005');
-  lines.push('    /** The requested content URI does not exist */');
-  lines.push('    const val CONTENT_NOT_FOUND: Int = -32006');
+  lines.push('    // -32006 is intentionally reserved and unassigned.');
   lines.push('    /** Authentication required for a protected resource */');
   lines.push('    const val AUTH_REQUIRED: Int = -32007');
   lines.push('    /** The requested file, folder, or URI does not exist */');
@@ -2107,6 +2348,7 @@ function checkExhaustiveness(project: Project): void {
     'McpServerState',              // MCP_SERVER_STATUS_UNION discriminated union
     'ToolCallContributor',          // TOOL_CALL_CONTRIBUTOR_UNION discriminated union
     'ToolCallRiskAssessment',       // TOOL_CALL_RISK_ASSESSMENT_UNION discriminated union
+    'TerminalLifecycleState',       // TERMINAL_LIFECYCLE_STATE_UNION discriminated union
     'SessionInputRequest',          // SESSION_INPUT_REQUEST_UNION discriminated union
     'ToolCallConfirmationState',    // TOOL_CALL_CONFIRMATION_STATE_UNION discriminated union
     'ChildCustomizationType',       // TS subset alias of CustomizationType; consumers reuse CustomizationType
@@ -2120,9 +2362,14 @@ function checkExhaustiveness(project: Project): void {
     'AhpErrorCodeWithData',         // type-level alias; not a Kotlin type
     'JsonRpcErrorCode',             // type-level alias over JsonRpcErrorCodes const enum
     'ReconnectResult',              // RECONNECT_RESULT_UNION discriminated union
+    'SessionOrigin',                // SESSION_ORIGIN_UNION discriminated union
+    'AutomationTrigger',            // AUTOMATION_TRIGGER_UNION discriminated union
+    'AutomationRunOrigin',          // AUTOMATION_RUN_ORIGIN_UNION discriminated union
+    'AutomationRunLifecycle',       // AUTOMATION_RUN_LIFECYCLE_UNION discriminated union
     'ForkChatSource',               // generateFixedChatSourceBranchKotlin()
     'SideChatSource',               // generateFixedChatSourceBranchKotlin()
     'ChangesetOperationTarget',     // generateChangesetOperationTargetKotlin()
+    'CustomizationEnablement',      // generateCustomizationEnablementKotlin()
   ]);
 
   const missing = [...imported].filter(n => !coveredByLists.has(n) && !knownSpecial.has(n));

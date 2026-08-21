@@ -41,6 +41,7 @@ import fs from 'fs';
 import path from 'path';
 import { findProtocolSourceFiles } from './find-protocol-sources.js';
 import { readProtocolVersions } from './read-protocol-versions.js';
+import { discriminatedUnionAllowsUnknown } from './enum-compatibility.js';
 
 const GENERATED_BANNER =
   '// Generated from types/*.ts — do not edit.\n' +
@@ -172,6 +173,7 @@ function mapType(tsType: string): string {
     tsType === 'RootState | SessionState | TerminalState | ChangesetState | AnnotationsState' ||
     tsType === 'RootState | SessionState | TerminalState | ChangesetState | ResourceWatchState | AnnotationsState' ||
     tsType === 'RootState | SessionState | TerminalState | ChangesetState | ResourceWatchState | AnnotationsState | ChatState' ||
+    tsType === 'RootState | SessionState | TerminalState | ChangesetState | ResourceWatchState | AnnotationsState | ChatState | AutomationCatalogState | AutomationRunState' ||
     tsType === 'RootState | SessionState | ChatState | TerminalState | ChangesetState' ||
     tsType === 'RootState | SessionState | ChatState | TerminalState | ChangesetState | AnnotationsState'
   ) {
@@ -356,7 +358,9 @@ function extractProps(iface: InterfaceDeclaration, project: Project): GoProp[] {
     // token: optional null-able stays a single pointer (avoid `**T`).
     const alreadyPointer = goType.startsWith('*');
     const optional = hasQuestionToken || hasUnionUndefined || alreadyPointer;
-    if (optional && !alreadyPointer && !goType.startsWith('[]') && !goType.startsWith('map[')) {
+    const presenceSensitiveCollection = iface.getName() === 'AutomationDefinitionPatch'
+      && (tsName === 'triggers' || tsName === '_meta');
+    if (optional && !alreadyPointer && (presenceSensitiveCollection || (!goType.startsWith('[]') && !goType.startsWith('map[')))) {
       goType = `*${goType}`;
     }
 
@@ -587,6 +591,8 @@ interface UnionConfig {
   variants: UnionVariant[];
   /** Emit an `XUnknown` variant for forward-compat. */
   unknown?: boolean;
+  /** Discriminator enum when a generated wrapper lacks the field itself. */
+  discriminatorEnum?: string;
   /**
    * For action-like unions where the inner-struct's own discriminator
    * type would not match the wrapper's wireValue (e.g. unique inner
@@ -596,7 +602,14 @@ interface UnionConfig {
   injectDiscriminantOnMarshal?: boolean;
 }
 
-function generateDiscriminatedUnion(cfg: UnionConfig): string {
+function generateDiscriminatedUnion(project: Project, cfg: UnionConfig): string {
+  const unknown = discriminatedUnionAllowsUnknown(
+    project,
+    cfg.discriminantField,
+    cfg.variants.map(variant => variant.innerType),
+    cfg.unknown,
+    cfg.discriminatorEnum,
+  );
   const lines: string[] = [];
   emitDocComment('', cfg.doc, lines);
   lines.push(`type ${cfg.name} struct {`);
@@ -614,7 +627,7 @@ function generateDiscriminatedUnion(cfg: UnionConfig): string {
     seenInner.add(v.innerType);
     lines.push(`func (*${v.innerType}) is${cfg.name}() {}`);
   }
-  if (cfg.unknown) {
+  if (unknown) {
     lines.push('');
     emitDocComment('', `${cfg.name}Unknown carries an unrecognized ${cfg.name} variant — typically a discriminator value introduced by a newer protocol version. The original JSON object is preserved verbatim so that re-encoding round-trips faithfully.`, lines);
     lines.push(`type ${cfg.name}Unknown struct {`);
@@ -629,12 +642,12 @@ function generateDiscriminatedUnion(cfg: UnionConfig): string {
   lines.push(`// UnmarshalJSON decodes the variant indicated by the ${JSON.stringify(cfg.discriminantField)} discriminator.`);
   lines.push(`func (u *${cfg.name}) UnmarshalJSON(data []byte) error {`);
   lines.push(
-    `\tdisc, ${cfg.unknown ? '_' : 'ok'}, err := readDiscriminator(data, ${JSON.stringify(cfg.discriminantField)})`,
+    `\tdisc, ${unknown ? '_' : 'ok'}, err := readDiscriminator(data, ${JSON.stringify(cfg.discriminantField)})`,
   );
   lines.push('\tif err != nil {');
   lines.push('\t\treturn err');
   lines.push('\t}');
-  if (!cfg.unknown) {
+  if (!unknown) {
     lines.push('\tif !ok {');
     lines.push(
       `\t\treturn missingDiscriminatorError(${JSON.stringify(cfg.name)}, ${JSON.stringify(cfg.discriminantField)})`,
@@ -651,7 +664,7 @@ function generateDiscriminatedUnion(cfg: UnionConfig): string {
     lines.push('\t\tu.Value = &value');
   }
   lines.push('\tdefault:');
-  if (cfg.unknown) {
+  if (unknown) {
     lines.push('\t\traw := make(json.RawMessage, len(data))');
     lines.push('\t\tcopy(raw, data)');
     lines.push(`\t\tu.Value = &${cfg.name}Unknown{Raw: raw}`);
@@ -668,7 +681,7 @@ function generateDiscriminatedUnion(cfg: UnionConfig): string {
   // MarshalJSON
   lines.push(`// MarshalJSON encodes the active variant back to JSON.`);
   lines.push(`func (u ${cfg.name}) MarshalJSON() ([]byte, error) {`);
-  if (cfg.unknown) {
+  if (unknown) {
     lines.push(`\tif unk, ok := u.Value.(*${cfg.name}Unknown); ok {`);
     lines.push('\t\tif len(unk.Raw) == 0 {');
     lines.push('\t\t\treturn []byte("null"), nil');
@@ -679,7 +692,20 @@ function generateDiscriminatedUnion(cfg: UnionConfig): string {
   lines.push('\tif u.Value == nil {');
   lines.push('\t\treturn []byte("null"), nil');
   lines.push('\t}');
-  lines.push('\treturn json.Marshal(u.Value)');
+  if (cfg.injectDiscriminantOnMarshal) {
+    lines.push('\tdata, err := json.Marshal(u.Value)');
+    lines.push('\tif err != nil { return nil, err }');
+    lines.push('\tvar object map[string]json.RawMessage');
+    lines.push('\tif err := json.Unmarshal(data, &object); err != nil { return nil, err }');
+    lines.push('\tswitch u.Value.(type) {');
+    for (const v of cfg.variants) {
+      lines.push(`\tcase *${v.innerType}: object[${JSON.stringify(cfg.discriminantField)}] = json.RawMessage(${JSON.stringify(JSON.stringify(v.wireValue))})`);
+    }
+    lines.push('\t}');
+    lines.push('\treturn json.Marshal(object)');
+  } else {
+    lines.push('\treturn json.Marshal(u.Value)');
+  }
   lines.push('}');
   return lines.join('\n');
 }
@@ -695,9 +721,13 @@ const STATE_ENUMS = [
   'ToolCallRiskAssessmentStatus',
   'ToolCallCancellationReason',
   'ConfirmationOptionKind', 'ToolCallContributorKind',
-  'ToolResultContentType', 'CustomizationType', 'CustomizationLoadStatus', 'TerminalClaimKind',
+  'ToolResultContentType', 'CustomizationType', 'CustomizationEnablementKind', 'CustomizationLoadStatus',
+  'TerminalClaimKind', 'TerminalLifecycleStatus',
   'McpServerStatus', 'McpAuthRequiredReason',
   'ChangesetStatus', 'ChangesetOperationStatus', 'ChangesetOperationScope', 'ResourceChangeType',
+  'SessionOriginKind',
+  'AutomationOperation', 'AutomationMisfirePolicy', 'AutomationTriggerKind',
+  'AutomationRunStatus', 'AutomationRunOriginKind',
 ];
 
 const STATE_STRUCTS: { name: string; omitDiscriminants?: boolean; goName?: string }[] = [
@@ -812,6 +842,8 @@ const STATE_STRUCTS: { name: string; omitDiscriminants?: boolean; goName?: strin
   { name: 'TerminalInfo' },
   { name: 'TerminalClientClaim' },
   { name: 'TerminalSessionClaim' },
+  { name: 'TerminalRunningLifecycleState' },
+  { name: 'TerminalExitedLifecycleState' },
   { name: 'TerminalState' },
   { name: 'TerminalUnclassifiedPart' },
   { name: 'TerminalCommandPart' },
@@ -825,11 +857,32 @@ const STATE_STRUCTS: { name: string; omitDiscriminants?: boolean; goName?: strin
   { name: 'ChangesetOperation' },
   { name: 'AnnotationsSummary' },
   { name: 'AnnotationsState' },
+  { name: 'AnnotationOrigin' },
   { name: 'Annotation' },
   { name: 'AnnotationEntry' },
   { name: 'TelemetryCapabilities' },
   { name: 'ResourceWatchState' },
   { name: 'ResourceChange' },
+  { name: 'AutomationSessionOrigin' },
+  { name: 'AutomationSchedule' },
+  { name: 'AutomationScheduleTrigger' },
+  { name: 'AutomationEventTrigger' },
+  { name: 'AutomationTriggerEventDefinition' },
+  { name: 'AutomationTriggerDefinition' },
+  { name: 'AutomationSessionTemplate' },
+  { name: 'AutomationDefinition' },
+  { name: 'AutomationDefinitionPatch' },
+  { name: 'AutomationState' },
+  { name: 'AutomationCatalogState' },
+  { name: 'AutomationManualRunOrigin' },
+  { name: 'AutomationTriggeredRunOrigin' },
+  { name: 'AutomationPendingRunLifecycle' },
+  { name: 'AutomationRunningRunLifecycle' },
+  { name: 'AutomationCompletedRunLifecycle' },
+  { name: 'AutomationFailedRunLifecycle' },
+  { name: 'AutomationCancelledRunLifecycle' },
+  { name: 'AutomationRunSummary' },
+  { name: 'AutomationRunState' },
 ];
 
 const RESPONSE_PART_UNION: UnionConfig = {
@@ -1043,6 +1096,16 @@ const TOOL_CALL_RISK_ASSESSMENT_UNION: UnionConfig = {
   unknown: true,
 };
 
+const TERMINAL_LIFECYCLE_STATE_UNION: UnionConfig = {
+  name: 'TerminalLifecycleState',
+  discriminantField: 'status',
+  doc: 'TerminalLifecycleState is the current lifecycle of a terminal process.',
+  variants: [
+    { variantName: 'Running', innerType: 'TerminalRunningLifecycleState', wireValue: 'running' },
+    { variantName: 'Exited', innerType: 'TerminalExitedLifecycleState', wireValue: 'exited' },
+  ],
+};
+
 const SESSION_INPUT_REQUEST_UNION: UnionConfig = {
   name: 'SessionInputRequest',
   discriminantField: 'kind',
@@ -1054,6 +1117,52 @@ const SESSION_INPUT_REQUEST_UNION: UnionConfig = {
     { variantName: 'ToolAuthentication', innerType: 'SessionToolAuthenticationRequest', wireValue: 'toolAuthentication' },
   ],
   unknown: true,
+};
+
+const SESSION_ORIGIN_UNION: UnionConfig = {
+  name: 'SessionOrigin',
+  discriminantField: 'kind',
+  doc: 'SessionOrigin is the durable origin of a session.',
+  variants: [
+    { variantName: 'Automation', innerType: 'AutomationSessionOrigin', wireValue: 'automation' },
+  ],
+  injectDiscriminantOnMarshal: true,
+};
+
+const AUTOMATION_TRIGGER_UNION: UnionConfig = {
+  name: 'AutomationTrigger',
+  discriminantField: 'kind',
+  doc: 'AutomationTrigger is an automatic trigger for an automation.',
+  variants: [
+    { variantName: 'Schedule', innerType: 'AutomationScheduleTrigger', wireValue: 'schedule' },
+    { variantName: 'Event', innerType: 'AutomationEventTrigger', wireValue: 'event' },
+  ],
+  injectDiscriminantOnMarshal: true,
+};
+
+const AUTOMATION_RUN_ORIGIN_UNION: UnionConfig = {
+  name: 'AutomationRunOrigin',
+  discriminantField: 'kind',
+  doc: 'AutomationRunOrigin describes how an automation run was created.',
+  variants: [
+    { variantName: 'Manual', innerType: 'AutomationManualRunOrigin', wireValue: 'manual' },
+    { variantName: 'Trigger', innerType: 'AutomationTriggeredRunOrigin', wireValue: 'trigger' },
+  ],
+  injectDiscriminantOnMarshal: true,
+};
+
+const AUTOMATION_RUN_LIFECYCLE_UNION: UnionConfig = {
+  name: 'AutomationRunLifecycle',
+  discriminantField: 'status',
+  doc: 'AutomationRunLifecycle is the lifecycle of an automation run.',
+  variants: [
+    { variantName: 'Pending', innerType: 'AutomationPendingRunLifecycle', wireValue: 'pending' },
+    { variantName: 'Running', innerType: 'AutomationRunningRunLifecycle', wireValue: 'running' },
+    { variantName: 'Completed', innerType: 'AutomationCompletedRunLifecycle', wireValue: 'completed' },
+    { variantName: 'Failed', innerType: 'AutomationFailedRunLifecycle', wireValue: 'failed' },
+    { variantName: 'Cancelled', innerType: 'AutomationCancelledRunLifecycle', wireValue: 'cancelled' },
+  ],
+  injectDiscriminantOnMarshal: true,
 };
 
 function generateChatOriginGo(): string {
@@ -1156,10 +1265,12 @@ func (o ChatOrigin) MarshalJSON() ([]byte, error) {
 
 function generateSnapshotState(): string {
   return `// SnapshotState is the state payload of a snapshot — root, session,
-// chat, terminal, changeset, resource-watch, annotations, or content state. The active
+// chat, terminal, changeset, resource-watch, annotations, automation catalogue,
+// or automation-run state. The active
 // variant is chosen by which pointer field is non-nil; UnmarshalJSON probes
 // for required fields in the canonical order
-// (session → chat → terminal → changeset → resourceWatch → annotations → root).
+// (automationRun → automations → session → chat → terminal → changeset →
+// resourceWatch → annotations → root).
 type SnapshotState struct {
 \tRoot          *RootState          \`json:"-"\`
 \tSession       *SessionState       \`json:"-"\`
@@ -1168,11 +1279,17 @@ type SnapshotState struct {
 \tChangeset     *ChangesetState     \`json:"-"\`
 \tResourceWatch *ResourceWatchState \`json:"-"\`
 \tAnnotations   *AnnotationsState   \`json:"-"\`
+\tAutomations   *AutomationCatalogState \`json:"-"\`
+\tAutomationRun *AutomationRunState \`json:"-"\`
 }
 
 // MarshalJSON encodes whichever variant is currently populated.
 func (s SnapshotState) MarshalJSON() ([]byte, error) {
 \tswitch {
+\tcase s.AutomationRun != nil:
+\t\treturn json.Marshal(s.AutomationRun)
+\tcase s.Automations != nil:
+\t\treturn json.Marshal(s.Automations)
 \tcase s.Session != nil:
 \t\treturn json.Marshal(s.Session)
 \tcase s.Chat != nil:
@@ -1201,6 +1318,18 @@ func (s *SnapshotState) UnmarshalJSON(data []byte) error {
 \t\treturn err
 \t}
 \tswitch {
+\tcase containsAll(probe, "automation", "origin", "sessions"):
+\t\tvar v AutomationRunState
+\t\tif err := json.Unmarshal(data, &v); err != nil {
+\t\t\treturn err
+\t\t}
+\t\ts.AutomationRun = &v
+\tcase containsAll(probe, "automations"):
+\t\tvar v AutomationCatalogState
+\t\tif err := json.Unmarshal(data, &v); err != nil {
+\t\t\treturn err
+\t\t}
+\t\ts.Automations = &v
 \tcase containsAll(probe, "lifecycle"):
 \t\tvar v SessionState
 \t\tif err := json.Unmarshal(data, &v); err != nil {
@@ -1317,43 +1446,58 @@ function generateStateFile(project: Project): string {
     }
   }
 
+  lines.push('// ─── Customization Enablement Union ───────────────────────────────────────');
+  lines.push('');
+  lines.push(generateCustomizationEnablementGo());
+  lines.push('');
+
   lines.push(generateToolInput());
   lines.push('');
 
   lines.push('// ─── Discriminated Unions ─────────────────────────────────────────────\n');
-  lines.push(generateDiscriminatedUnion(RESPONSE_PART_UNION));
+  lines.push(generateDiscriminatedUnion(project, RESPONSE_PART_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_STATE_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_STATE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_CONFIRMATION_STATE_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_CONFIRMATION_STATE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TERMINAL_CLAIM_UNION));
+  lines.push(generateDiscriminatedUnion(project, TERMINAL_CLAIM_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TERMINAL_CONTENT_PART_UNION));
+  lines.push(generateDiscriminatedUnion(project, TERMINAL_CONTENT_PART_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CHAT_INPUT_QUESTION_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHAT_INPUT_QUESTION_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CHAT_INPUT_ANSWER_VALUE_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHAT_INPUT_ANSWER_VALUE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CHAT_INPUT_ANSWER_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHAT_INPUT_ANSWER_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_RESULT_CONTENT_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_RESULT_CONTENT_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(MESSAGE_ATTACHMENT_UNION));
+  lines.push(generateDiscriminatedUnion(project, MESSAGE_ATTACHMENT_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CUSTOMIZATION_UNION));
+  lines.push(generateDiscriminatedUnion(project, CUSTOMIZATION_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CHILD_CUSTOMIZATION_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHILD_CUSTOMIZATION_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(CUSTOMIZATION_LOAD_STATE_UNION));
+  lines.push(generateDiscriminatedUnion(project, CUSTOMIZATION_LOAD_STATE_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(MCP_SERVER_STATUS_UNION));
+  lines.push(generateDiscriminatedUnion(project, MCP_SERVER_STATUS_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_CONTRIBUTOR_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_CONTRIBUTOR_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(TOOL_CALL_RISK_ASSESSMENT_UNION));
+  lines.push(generateDiscriminatedUnion(project, TOOL_CALL_RISK_ASSESSMENT_UNION));
   lines.push('');
-  lines.push(generateDiscriminatedUnion(SESSION_INPUT_REQUEST_UNION));
+  lines.push(generateDiscriminatedUnion(project, TERMINAL_LIFECYCLE_STATE_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, SESSION_INPUT_REQUEST_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, SESSION_ORIGIN_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, AUTOMATION_TRIGGER_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, AUTOMATION_RUN_ORIGIN_UNION));
+  lines.push('');
+  lines.push(generateDiscriminatedUnion(project, AUTOMATION_RUN_LIFECYCLE_UNION));
   lines.push('');
   lines.push(generateChatOriginGo());
   lines.push('');
@@ -1417,6 +1561,7 @@ const ACTION_VARIANTS: {
   { type: 'session/activeClientRemoved', variantName: 'SessionActiveClientRemoved', tsInterface: 'SessionActiveClientRemovedAction' },
   { type: 'session/workingDirectorySet', variantName: 'SessionWorkingDirectorySet', tsInterface: 'SessionWorkingDirectorySetAction' },
   { type: 'session/workingDirectoryRemoved', variantName: 'SessionWorkingDirectoryRemoved', tsInterface: 'SessionWorkingDirectoryRemovedAction' },
+  { type: 'session/workingDirectoryReplaced', variantName: 'SessionWorkingDirectoryReplaced', tsInterface: 'SessionWorkingDirectoryReplacedAction' },
   { type: 'chat/workingDirectorySet', variantName: 'ChatWorkingDirectorySet', tsInterface: 'ChatWorkingDirectorySetAction' },
   { type: 'chat/workingDirectoryRemoved', variantName: 'ChatWorkingDirectoryRemoved', tsInterface: 'ChatWorkingDirectoryRemovedAction' },
   { type: 'session/inputNeededSet', variantName: 'SessionInputNeededSet', tsInterface: 'SessionInputNeededSetAction' },
@@ -1456,6 +1601,15 @@ const ACTION_VARIANTS: {
   { type: 'terminal/commandExecuted', variantName: 'TerminalCommandExecuted', tsInterface: 'TerminalCommandExecutedAction' },
   { type: 'terminal/commandFinished', variantName: 'TerminalCommandFinished', tsInterface: 'TerminalCommandFinishedAction' },
   { type: 'resourceWatch/changed', variantName: 'ResourceWatchChanged', tsInterface: 'ResourceWatchChangedAction' },
+  { type: 'automation/createRequested', variantName: 'AutomationCreateRequested', tsInterface: 'AutomationCreateRequestedAction' },
+  { type: 'automation/updateRequested', variantName: 'AutomationUpdateRequested', tsInterface: 'AutomationUpdateRequestedAction' },
+  { type: 'automation/set', variantName: 'AutomationSet', tsInterface: 'AutomationSetAction' },
+  { type: 'automation/removed', variantName: 'AutomationRemoved', tsInterface: 'AutomationRemovedAction' },
+  { type: 'automationRun/lifecycleChanged', variantName: 'AutomationRunLifecycleChanged', tsInterface: 'AutomationRunLifecycleChangedAction' },
+  { type: 'automationRun/sessionSet', variantName: 'AutomationRunSessionSet', tsInterface: 'AutomationRunSessionSetAction' },
+  { type: 'automationRun/sessionRemoved', variantName: 'AutomationRunSessionRemoved', tsInterface: 'AutomationRunSessionRemovedAction' },
+  { type: 'automationRun/primarySessionChanged', variantName: 'AutomationRunPrimarySessionChanged', tsInterface: 'AutomationRunPrimarySessionChangedAction' },
+  { type: 'automationRun/cancelRequested', variantName: 'AutomationRunCancelRequested', tsInterface: 'AutomationRunCancelRequestedAction' },
 ];
 
 function generateMergedChatToolCallConfirmedStruct(): string {
@@ -1497,7 +1651,7 @@ function generateActionTypeEnum(project: Project): string {
   return generateEnum(decl);
 }
 
-function generateActionsUnion(): string {
+function generateActionsUnion(project: Project): string {
   const cfg: UnionConfig = {
     name: 'StateAction',
     discriminantField: 'type',
@@ -1510,9 +1664,9 @@ function generateActionsUnion(): string {
           : stripIPrefix(v.tsInterface),
       wireValue: v.type,
     })),
-    unknown: true,
+    discriminatorEnum: 'ActionType',
   };
-  return generateDiscriminatedUnion(cfg);
+  return generateDiscriminatedUnion(project, cfg);
 }
 
 function generateActionsFile(project: Project): string {
@@ -1549,7 +1703,7 @@ function generateActionsFile(project: Project): string {
   }
 
   lines.push('// ─── StateAction Union ───────────────────────────────────────────────\n');
-  lines.push(generateActionsUnion());
+  lines.push(generateActionsUnion(project));
   lines.push('');
 
   return lines.join('\n');
@@ -1561,12 +1715,16 @@ const COMMAND_ENUMS = ['ReconnectResultType', 'ChatSourceKind', 'ContentEncoding
 
 const COMMAND_STRUCTS: { name: string; omitDiscriminants?: boolean; goName?: string }[] = [
   { name: 'InitializeParams' }, { name: 'InitializeResult' },
-  { name: 'ClientCapabilities' }, { name: 'Implementation' },
+  { name: 'ClientCapabilities' }, { name: 'AutomationCapabilities' },
+  { name: 'AutomationCreateCapability' },
+  { name: 'AutomationScheduleCapabilities' },
+  { name: 'AutomationRunCancellationCapability' },
+  { name: 'Implementation' },
   { name: 'ReconnectParams' },
   { name: 'ReconnectReplayResult', omitDiscriminants: true },
   { name: 'ReconnectSnapshotResult', omitDiscriminants: true },
   { name: 'SubscribeParams' }, { name: 'SubscribeView' }, { name: 'SubscriptionDeliveryOptions' }, { name: 'SubscribeResult' },
-  { name: 'SessionForkSource' }, { name: 'CreateSessionParams' },
+  { name: 'CreateSessionParams' },
   { name: 'DisposeSessionParams' },
   { name: 'ForkChatSource' }, { name: 'SideChatSource' }, { name: 'CreateChatParams' }, { name: 'DisposeChatParams' },
   { name: 'ListSessionsParams' }, { name: 'ListSessionsResult' },
@@ -1591,6 +1749,9 @@ const COMMAND_STRUCTS: { name: string; omitDiscriminants?: boolean; goName?: str
   { name: 'CompletionsParams' }, { name: 'CompletionItem' }, { name: 'CompletionsResult' },
   { name: 'InvokeChangesetOperationParams' }, { name: 'InvokeChangesetOperationResult' },
   { name: 'ChangesetOperationFollowUp' },
+  { name: 'ListAutomationTriggerDefinitionsParams' }, { name: 'ListAutomationTriggerDefinitionsResult' },
+  { name: 'RunAutomationParams' }, { name: 'RunAutomationResult' },
+  { name: 'FetchAutomationRunsParams' }, { name: 'FetchAutomationRunsResult' },
 ];
 
 const RECONNECT_RESULT_UNION: UnionConfig = {
@@ -1612,6 +1773,74 @@ const CHAT_SOURCE_UNION: UnionConfig = {
     { variantName: 'SideChat', innerType: 'SideChatSource', wireValue: 'sideChat' },
   ],
 };
+
+function generateCustomizationEnablementGo(): string {
+  return `// CustomizationEnablement is a single explicit customization enablement decision.
+type CustomizationEnablement struct {
+\tValue isCustomizationEnablement
+}
+
+type isCustomizationEnablement interface{ isCustomizationEnablement() }
+
+type CustomizationEnablementGlobal struct {
+\tKind    string \`json:"kind"\`
+\tEnabled bool   \`json:"enabled"\`
+}
+
+func (*CustomizationEnablementGlobal) isCustomizationEnablement() {}
+
+type CustomizationEnablementWorkspace struct {
+\tKind    string \`json:"kind"\`
+\tURI     URI    \`json:"uri"\`
+\tEnabled bool   \`json:"enabled"\`
+}
+
+func (*CustomizationEnablementWorkspace) isCustomizationEnablement() {}
+
+type CustomizationEnablementSession struct {
+\tKind    string \`json:"kind"\`
+\tEnabled bool   \`json:"enabled"\`
+}
+
+func (*CustomizationEnablementSession) isCustomizationEnablement() {}
+
+func (e *CustomizationEnablement) UnmarshalJSON(data []byte) error {
+\tdisc, _, err := readDiscriminator(data, "kind")
+\tif err != nil {
+\t\treturn err
+\t}
+\tswitch disc {
+\tcase "global":
+\t\tvar value CustomizationEnablementGlobal
+\t\tif err := json.Unmarshal(data, &value); err != nil {
+\t\t\treturn err
+\t\t}
+\t\te.Value = &value
+\tcase "workspace":
+\t\tvar value CustomizationEnablementWorkspace
+\t\tif err := json.Unmarshal(data, &value); err != nil {
+\t\t\treturn err
+\t\t}
+\t\te.Value = &value
+\tcase "session":
+\t\tvar value CustomizationEnablementSession
+\t\tif err := json.Unmarshal(data, &value); err != nil {
+\t\t\treturn err
+\t\t}
+\t\te.Value = &value
+\tdefault:
+\t\treturn &json.UnmarshalTypeError{Value: "CustomizationEnablement"}
+\t}
+\treturn nil
+}
+
+func (e CustomizationEnablement) MarshalJSON() ([]byte, error) {
+\tif e.Value == nil {
+\t\treturn []byte("null"), nil
+\t}
+\treturn json.Marshal(e.Value)
+}`;
+}
 
 function generateChangesetOperationTargetGo(): string {
   return `// ChangesetOperationTarget identifies the file or range a
@@ -1712,11 +1941,11 @@ function generateCommandsFile(project: Project): string {
   lines.push('');
 
   lines.push('// ─── ChatSource Union ─────────────────────────────────────────────────\n');
-  lines.push(generateDiscriminatedUnion(CHAT_SOURCE_UNION));
+  lines.push(generateDiscriminatedUnion(project, CHAT_SOURCE_UNION));
   lines.push('');
 
   lines.push('// ─── ReconnectResult Union ────────────────────────────────────────────\n');
-  lines.push(generateDiscriminatedUnion(RECONNECT_RESULT_UNION));
+  lines.push(generateDiscriminatedUnion(project, RECONNECT_RESULT_UNION));
   lines.push('');
 
   lines.push('// ─── Changeset Operation Unions ───────────────────────────────────────\n');
@@ -1818,7 +2047,7 @@ const (
 \tErrorCodeSessionAlreadyExists        int32 = -32003
 \tErrorCodeTurnInProgress              int32 = -32004
 \tErrorCodeUnsupportedProtocolVersion  int32 = -32005
-\tErrorCodeContentNotFound             int32 = -32006
+\t// -32006 is intentionally reserved and unassigned.
 \tErrorCodeAuthRequired                int32 = -32007
 \tErrorCodeNotFound                    int32 = -32008
 \tErrorCodePermissionDenied            int32 = -32009
@@ -2086,9 +2315,14 @@ function checkExhaustiveness(project: Project): void {
     'McpServerState',
     'ToolCallContributor',
     'ToolCallRiskAssessment',
+    'TerminalLifecycleState',
     'SessionInputRequest',
     'ToolCallConfirmationState',
     'ReconnectResult',
+    'SessionOrigin',
+    'AutomationTrigger',
+    'AutomationRunOrigin',
+    'AutomationRunLifecycle',
     'AuthRequiredErrorData',
     'PermissionDeniedErrorData',
     'UnsupportedProtocolVersionErrorData',
@@ -2098,6 +2332,7 @@ function checkExhaustiveness(project: Project): void {
     'AhpErrorCodeWithData',
     'JsonRpcErrorCode',
     'ChangesetOperationTarget',
+    'CustomizationEnablement',
   ]);
 
   const missing = [...imported].filter((n) => !coveredByLists.has(n) && !knownSpecial.has(n));

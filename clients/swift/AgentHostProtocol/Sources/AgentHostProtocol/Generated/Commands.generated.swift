@@ -11,11 +11,32 @@ public enum ReconnectResultType: String, Codable, Sendable {
 }
 
 /// How a new chat uses its source chat and turn.
-public enum ChatSourceKind: String, Codable, Sendable {
+public enum ChatSourceKind: Codable, Sendable, Equatable {
     /// Copy source history through the referenced turn into the new chat.
-    case fork = "fork"
+    case fork
     /// Supply source context without copying it into the new chat's visible history.
-    case sideChat = "sideChat"
+    case sideChat
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "fork": self = .fork
+        case "sideChat": self = .sideChat
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .fork: try container.encode("fork")
+        case .sideChat: try container.encode("sideChat")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Encoding of fetched content data.
@@ -25,18 +46,60 @@ public enum ContentEncoding: String, Codable, Sendable {
 }
 
 /// The kind of completion items being requested.
-public enum CompletionItemKind: String, Codable, Sendable {
+public enum CompletionItemKind: Codable, Sendable, Equatable {
     /// Completions for the text of a {@link Message} the user is composing.
     /// Each returned item carries an attachment that gets associated with the
     /// message when accepted.
-    case userMessage = "userMessage"
+    case userMessage
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "userMessage": self = .userMessage
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .userMessage: try container.encode("userMessage")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// Discriminant for {@link ResourceResolveResult.type}.
-public enum ResourceType: String, Codable, Sendable {
-    case file = "file"
-    case directory = "directory"
-    case symlink = "symlink"
+public enum ResourceType: Codable, Sendable, Equatable {
+    case file
+    case directory
+    case symlink
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "file": self = .file
+        case "directory": self = .directory
+        case "symlink": self = .symlink
+        default: self = .unknown(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .file: try container.encode("file")
+        case .directory: try container.encode("directory")
+        case .symlink: try container.encode("symlink")
+        case .unknown(let raw): try container.encode(raw)
+        }
+    }
 }
 
 /// How {@link ResourceWriteParams.data} is placed within the target file.
@@ -178,7 +241,8 @@ public struct InitializeParams: Codable, Sendable {
     ///
     /// The server selects one entry and returns it as `InitializeResult.protocolVersion`.
     /// If the server cannot speak any of the offered versions, it MUST return
-    /// error code `-32005` (`UnsupportedProtocolVersion`).
+    /// error code `-32005` (`UnsupportedProtocolVersion`) with required
+    /// `UnsupportedProtocolVersionErrorData` containing `supportedVersions`.
     public var protocolVersions: [String]
     /// Unique client identifier
     public var clientId: String
@@ -266,6 +330,10 @@ public struct InitializeResult: Codable, Sendable {
     /// defines a template variable, `{level}`, for subscriber-side severity
     /// filtering). Clients MAY ignore signals they cannot process.
     public var telemetry: TelemetryCapabilities?
+    /// Host-owned automation support. Presence means clients may subscribe to
+    /// `ahp-automations://` for {@link AutomationCatalogState}; absence means the
+    /// host does not expose an automation catalogue or automation commands.
+    public var automations: AutomationCapabilities?
 
     public init(
         protocolVersion: String,
@@ -275,7 +343,8 @@ public struct InitializeResult: Codable, Sendable {
         defaultDirectory: String? = nil,
         completionTriggerCharacters: [String]? = nil,
         terminalCommandPrefix: String? = nil,
-        telemetry: TelemetryCapabilities? = nil
+        telemetry: TelemetryCapabilities? = nil,
+        automations: AutomationCapabilities? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.serverSeq = serverSeq
@@ -285,6 +354,7 @@ public struct InitializeResult: Codable, Sendable {
         self.completionTriggerCharacters = completionTriggerCharacters
         self.terminalCommandPrefix = terminalCommandPrefix
         self.telemetry = telemetry
+        self.automations = automations
     }
 }
 
@@ -306,6 +376,61 @@ public struct ClientCapabilities: Codable, Sendable {
         mcpApps: [String: AnyCodable]? = nil
     ) {
         self.mcpApps = mcpApps
+    }
+}
+
+public struct AutomationCapabilities: Codable, Sendable {
+    /// Present when clients may dispatch {@link AutomationCreateRequestedAction}.
+    public var create: AutomationCreateCapability?
+    /// Present when definitions may contain {@link AutomationScheduleTrigger | schedule triggers}.
+    public var schedules: AutomationScheduleCapabilities?
+    /// Present when clients may request cancellation of `pending` or `running`
+    /// automation runs.
+    public var runCancellation: AutomationRunCancellationCapability?
+    /// Maximum terminal entries retained in {@link AutomationState.runs}. Active
+    /// runs are not counted toward the limit. Absence means the retention limit is
+    /// implementation-defined.
+    public var runHistoryLimit: Int?
+
+    public init(
+        create: AutomationCreateCapability? = nil,
+        schedules: AutomationScheduleCapabilities? = nil,
+        runCancellation: AutomationRunCancellationCapability? = nil,
+        runHistoryLimit: Int? = nil
+    ) {
+        self.create = create
+        self.schedules = schedules
+        self.runCancellation = runCancellation
+        self.runHistoryLimit = runHistoryLimit
+    }
+}
+
+public struct AutomationCreateCapability: Codable, Sendable {
+
+    public init(
+
+    ) {
+    }
+}
+
+public struct AutomationScheduleCapabilities: Codable, Sendable {
+    /// Smallest permitted interval between consecutive occurrences produced by
+    /// {@link AutomationSchedule.expression}. Omission means no restriction beyond
+    /// the cron format's one-minute resolution.
+    public var minIntervalMinutes: Int?
+
+    public init(
+        minIntervalMinutes: Int? = nil
+    ) {
+        self.minIntervalMinutes = minIntervalMinutes
+    }
+}
+
+public struct AutomationRunCancellationCapability: Codable, Sendable {
+
+    public init(
+
+    ) {
     }
 }
 
@@ -483,21 +608,6 @@ public struct SubscribeResult: Codable, Sendable {
     }
 }
 
-public struct SessionForkSource: Codable, Sendable {
-    /// URI of the existing session to fork from
-    public var session: String
-    /// Turn ID in the source session; content up to and including this turn's response is copied
-    public var turnId: String
-
-    public init(
-        session: String,
-        turnId: String
-    ) {
-        self.session = session
-        self.turnId = turnId
-    }
-}
-
 public struct CreateSessionParams: Codable, Sendable {
     /// Channel URI this command targets.
     public var channel: String
@@ -508,23 +618,18 @@ public struct CreateSessionParams: Codable, Sendable {
     public var provider: String?
     /// The working directories the session's agent is granted tool access to.
     /// A session may span multiple directories; they are equal peers except when
-    /// the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (in which case
-    /// the first entry is a fixed process root).
+    /// the agent advertises a protected-primary capability. An
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary | immutable
+    /// primary} is fixed, while a
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement | replaceable
+    /// primary} is changed only with `session/workingDirectoryReplaced`.
     ///
     /// A client MUST NOT supply more than one entry unless the agent advertises
     /// {@link AgentCapabilities.multipleWorkingDirectories}; a server without that
     /// capability treats only the first entry as the session's working directory
-    /// and ignores the rest. Dispatch `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` to change the set after the session has
-    /// started.
-    ///
-    /// Ignored for forked sessions — a fork inherits its working directories
-    /// from the source session identified by `fork`.
+    /// and ignores the rest. Dispatch working-directory actions to change the set
+    /// after the session has started.
     public var workingDirectories: [String]?
-    /// Fork from an existing session. The new session is populated with content
-    /// from the source session up to and including the specified turn's response.
-    public var fork: SessionForkSource?
     /// Agent-specific configuration values collected via `resolveSessionConfig`.
     /// Keys and values correspond to the schema returned by the server.
     public var config: [String: AnyCodable]?
@@ -552,7 +657,6 @@ public struct CreateSessionParams: Codable, Sendable {
         case meta = "_meta"
         case provider
         case workingDirectories
-        case fork
         case config
         case activeClient
         case progressToken
@@ -563,7 +667,6 @@ public struct CreateSessionParams: Codable, Sendable {
         meta: [String: AnyCodable]? = nil,
         provider: String? = nil,
         workingDirectories: [String]? = nil,
-        fork: SessionForkSource? = nil,
         config: [String: AnyCodable]? = nil,
         activeClient: SessionActiveClient? = nil,
         progressToken: String? = nil
@@ -572,7 +675,6 @@ public struct CreateSessionParams: Codable, Sendable {
         self.meta = meta
         self.provider = provider
         self.workingDirectories = workingDirectories
-        self.fork = fork
         self.config = config
         self.activeClient = activeClient
         self.progressToken = progressToken
@@ -1820,11 +1922,145 @@ public struct ChangesetOperationFollowUp: Codable, Sendable {
     }
 }
 
+public struct ListAutomationTriggerDefinitionsParams: Codable, Sendable {
+    /// Channel URI this command targets.
+    public var channel: String
+    /// Optional JSON-serializable metadata associated with this request.
+    /// Receivers MUST ignore keys they do not understand.
+    public var meta: [String: AnyCodable]?
+    /// Prospective provider id matching {@link AgentInfo.provider}, or omitted for the host default.
+    public var provider: String?
+    /// Prospective {@link AutomationSessionTemplate.workingDirectories}.
+    public var workingDirectories: [String]?
+    /// Prospective resolved {@link AutomationSessionTemplate.config}.
+    public var sessionConfig: [String: AnyCodable]?
+
+    enum CodingKeys: String, CodingKey {
+        case channel
+        case meta = "_meta"
+        case provider
+        case workingDirectories
+        case sessionConfig
+    }
+
+    public init(
+        channel: String,
+        meta: [String: AnyCodable]? = nil,
+        provider: String? = nil,
+        workingDirectories: [String]? = nil,
+        sessionConfig: [String: AnyCodable]? = nil
+    ) {
+        self.channel = channel
+        self.meta = meta
+        self.provider = provider
+        self.workingDirectories = workingDirectories
+        self.sessionConfig = sessionConfig
+    }
+}
+
+public struct ListAutomationTriggerDefinitionsResult: Codable, Sendable {
+    /// Available event trigger definitions.
+    public var items: [AutomationTriggerDefinition]
+
+    public init(
+        items: [AutomationTriggerDefinition]
+    ) {
+        self.items = items
+    }
+}
+
+public struct RunAutomationParams: Codable, Sendable {
+    /// Channel URI this command targets.
+    public var channel: String
+    /// Optional JSON-serializable metadata associated with this request.
+    /// Receivers MUST ignore keys they do not understand.
+    public var meta: [String: AnyCodable]?
+    /// Target {@link AutomationState.resource}.
+    public var automation: String
+    /// Durable client-generated idempotency key. Retrying with the same key and
+    /// automation MUST return the original run URI rather than create another
+    /// run.
+    public var requestId: String
+
+    enum CodingKeys: String, CodingKey {
+        case channel
+        case meta = "_meta"
+        case automation
+        case requestId
+    }
+
+    public init(
+        channel: String,
+        meta: [String: AnyCodable]? = nil,
+        automation: String,
+        requestId: String
+    ) {
+        self.channel = channel
+        self.meta = meta
+        self.automation = automation
+        self.requestId = requestId
+    }
+}
+
+public struct RunAutomationResult: Codable, Sendable {
+    /// Subscribable `ahp-automation-run:` URI matching {@link AutomationRunState.resource}.
+    public var resource: String
+
+    public init(
+        resource: String
+    ) {
+        self.resource = resource
+    }
+}
+
+public struct FetchAutomationRunsParams: Codable, Sendable {
+    /// Channel URI this command targets.
+    public var channel: String
+    /// Optional JSON-serializable metadata associated with this request.
+    /// Receivers MUST ignore keys they do not understand.
+    public var meta: [String: AnyCodable]?
+    /// Target {@link AutomationState.resource}.
+    public var automation: String
+    /// Cursor previously received as {@link AutomationState.runsNextCursor}.
+    /// Omit to request the first page not already included by the snapshot.
+    public var cursor: String?
+
+    enum CodingKeys: String, CodingKey {
+        case channel
+        case meta = "_meta"
+        case automation
+        case cursor
+    }
+
+    public init(
+        channel: String,
+        meta: [String: AnyCodable]? = nil,
+        automation: String,
+        cursor: String? = nil
+    ) {
+        self.channel = channel
+        self.meta = meta
+        self.automation = automation
+        self.cursor = cursor
+    }
+}
+
+public struct FetchAutomationRunsResult: Codable, Sendable {
+
+    public init(
+
+    ) {
+    }
+}
+
 // MARK: - Command Unions
 
 public enum ChatSource: Codable, Sendable {
     case fork(ForkChatSource)
     case sideChat(SideChatSource)
+    /// Unknown or future discriminant; the raw payload is preserved
+    /// and re-encoded verbatim for forward-compatibility.
+    case unknown(AnyCodable)
 
     private enum DiscriminantKey: String, CodingKey {
         case discriminant = "kind"
@@ -1832,14 +2068,17 @@ public enum ChatSource: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DiscriminantKey.self)
-        let discriminant = try container.decode(String.self, forKey: .discriminant)
+        guard let discriminant = try container.decodeIfPresent(String.self, forKey: .discriminant) else {
+            self = .unknown(try AnyCodable(from: decoder))
+            return
+        }
         switch discriminant {
         case "fork":
             self = .fork(try ForkChatSource(from: decoder))
         case "sideChat":
             self = .sideChat(try SideChatSource(from: decoder))
         default:
-            throw DecodingError.dataCorruptedError(forKey: .discriminant, in: container, debugDescription: "Unknown ChatSource discriminant: \(discriminant)")
+            self = .unknown(try AnyCodable(from: decoder))
         }
     }
 
@@ -1847,6 +2086,7 @@ public enum ChatSource: Codable, Sendable {
         switch self {
         case .fork(let value): try value.encode(to: encoder)
         case .sideChat(let value): try value.encode(to: encoder)
+        case .unknown(let value): try value.encode(to: encoder)
         }
     }
 }

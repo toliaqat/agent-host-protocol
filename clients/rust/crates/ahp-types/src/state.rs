@@ -36,14 +36,42 @@ pub enum PendingMessageKind {
 }
 
 /// Session initialization state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SessionLifecycle {
-    #[serde(rename = "creating")]
     Creating,
-    #[serde(rename = "ready")]
     Ready,
-    #[serde(rename = "creationFailed")]
-    CreationFailed,
+    Failed,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for SessionLifecycle {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Creating => serializer.serialize_str("creating"),
+            Self::Ready => serializer.serialize_str("ready"),
+            Self::Failed => serializer.serialize_str("failed"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SessionLifecycle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "creating" => Self::Creating,
+            "ready" => Self::Ready,
+            "failed" => Self::Failed,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Bitset of summary-level session status flags.
@@ -138,20 +166,49 @@ impl std::ops::Not for SessionStatus {
 }
 
 /// Discriminant for {@link ChatOrigin} — how a chat came into existence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChatOriginKind {
     /// User created the chat explicitly (e.g. via the host UI).
-    #[serde(rename = "user")]
     User,
     /// Forked from an existing chat at a specific turn.
-    #[serde(rename = "fork")]
     Fork,
     /// Created as an independent side conversation from a specific turn.
-    #[serde(rename = "sideChat")]
     SideChat,
     /// Spawned by a tool call running in another chat (e.g. a sub-agent delegation).
-    #[serde(rename = "tool")]
     Tool,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ChatOriginKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::User => serializer.serialize_str("user"),
+            Self::Fork => serializer.serialize_str("fork"),
+            Self::SideChat => serializer.serialize_str("sideChat"),
+            Self::Tool => serializer.serialize_str("tool"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChatOriginKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "user" => Self::User,
+            "fork" => Self::Fork,
+            "sideChat" => Self::SideChat,
+            "tool" => Self::Tool,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// How a user can interact with a chat.
@@ -189,35 +246,96 @@ pub enum ChatInputAnswerState {
 }
 
 /// Answer value kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChatInputAnswerValueKind {
-    #[serde(rename = "text")]
     Text,
-    #[serde(rename = "number")]
     Number,
-    #[serde(rename = "boolean")]
     Boolean,
-    #[serde(rename = "selected")]
     Selected,
-    #[serde(rename = "selected-many")]
     SelectedMany,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ChatInputAnswerValueKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Text => serializer.serialize_str("text"),
+            Self::Number => serializer.serialize_str("number"),
+            Self::Boolean => serializer.serialize_str("boolean"),
+            Self::Selected => serializer.serialize_str("selected"),
+            Self::SelectedMany => serializer.serialize_str("selected-many"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChatInputAnswerValueKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "boolean" => Self::Boolean,
+            "selected" => Self::Selected,
+            "selected-many" => Self::SelectedMany,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Question/input control kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChatInputQuestionKind {
-    #[serde(rename = "text")]
     Text,
-    #[serde(rename = "number")]
     Number,
-    #[serde(rename = "integer")]
     Integer,
-    #[serde(rename = "boolean")]
     Boolean,
-    #[serde(rename = "single-select")]
     SingleSelect,
-    #[serde(rename = "multi-select")]
     MultiSelect,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ChatInputQuestionKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Text => serializer.serialize_str("text"),
+            Self::Number => serializer.serialize_str("number"),
+            Self::Integer => serializer.serialize_str("integer"),
+            Self::Boolean => serializer.serialize_str("boolean"),
+            Self::SingleSelect => serializer.serialize_str("single-select"),
+            Self::MultiSelect => serializer.serialize_str("multi-select"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChatInputQuestionKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "integer" => Self::Integer,
+            "boolean" => Self::Boolean,
+            "single-select" => Self::SingleSelect,
+            "multi-select" => Self::MultiSelect,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// How a client completed an input request.
@@ -236,20 +354,49 @@ pub enum ChatInputResponseKind {
 ///
 /// This is a general/typological union (not a lifecycle), so the discriminant is
 /// a `*Kind`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SessionInputRequestKind {
     /// A user-facing elicitation mirrored from an unresolved chat response part.
-    #[serde(rename = "chatInput")]
     ChatInput,
     /// A tool call awaiting parameter- or result-confirmation.
-    #[serde(rename = "toolConfirmation")]
     ToolConfirmation,
     /// A running tool the session wants an active client to execute.
-    #[serde(rename = "toolClientExecution")]
     ToolClientExecution,
     /// A tool call blocked on MCP authentication mid-execution.
-    #[serde(rename = "toolAuthentication")]
     ToolAuthentication,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for SessionInputRequestKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::ChatInput => serializer.serialize_str("chatInput"),
+            Self::ToolConfirmation => serializer.serialize_str("toolConfirmation"),
+            Self::ToolClientExecution => serializer.serialize_str("toolClientExecution"),
+            Self::ToolAuthentication => serializer.serialize_str("toolAuthentication"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SessionInputRequestKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "chatInput" => Self::ChatInput,
+            "toolConfirmation" => Self::ToolConfirmation,
+            "toolClientExecution" => Self::ToolClientExecution,
+            "toolAuthentication" => Self::ToolAuthentication,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// How a turn ended.
@@ -264,83 +411,212 @@ pub enum TurnState {
 }
 
 /// Discriminant for {@link MessageOrigin} — identifies who produced a message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MessageKind {
     /// Sent directly by the user.
-    #[serde(rename = "user")]
     User,
     /// Produced by the agent itself rather than the user — for example, an agent
     /// that seeds the first message of a chat it spawned.
-    #[serde(rename = "agent")]
     Agent,
     /// Produced by a tool rather than the user — for example, a tool that spawns a
     /// worker chat whose first message carries a seed prompt.
-    #[serde(rename = "tool")]
     Tool,
+    /// Emitted automatically when an automation run starts a session.
+    Automation,
     /// A system-generated notification rather than a direct user message.
-    #[serde(rename = "systemNotification")]
     SystemNotification,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for MessageKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::User => serializer.serialize_str("user"),
+            Self::Agent => serializer.serialize_str("agent"),
+            Self::Tool => serializer.serialize_str("tool"),
+            Self::Automation => serializer.serialize_str("automation"),
+            Self::SystemNotification => serializer.serialize_str("systemNotification"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MessageKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "user" => Self::User,
+            "agent" => Self::Agent,
+            "tool" => Self::Tool,
+            "automation" => Self::Automation,
+            "systemNotification" => Self::SystemNotification,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Discriminant for {@link MessageAttachment} variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MessageAttachmentKind {
     /// A simple, opaque attachment whose representation is described by the producer.
-    #[serde(rename = "simple")]
     Simple,
     /// An attachment whose data is embedded inline as a base64 string.
-    #[serde(rename = "embeddedResource")]
     EmbeddedResource,
     /// An attachment that references a resource by URI.
-    #[serde(rename = "resource")]
     Resource,
     /// An attachment that references annotations on an annotations channel.
-    #[serde(rename = "annotations")]
     Annotations,
     /// An attachment that references a bounded transcript from another chat.
-    #[serde(rename = "chat")]
     Chat,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for MessageAttachmentKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Simple => serializer.serialize_str("simple"),
+            Self::EmbeddedResource => serializer.serialize_str("embeddedResource"),
+            Self::Resource => serializer.serialize_str("resource"),
+            Self::Annotations => serializer.serialize_str("annotations"),
+            Self::Chat => serializer.serialize_str("chat"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MessageAttachmentKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "simple" => Self::Simple,
+            "embeddedResource" => Self::EmbeddedResource,
+            "resource" => Self::Resource,
+            "annotations" => Self::Annotations,
+            "chat" => Self::Chat,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Discriminant for response part types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ResponsePartKind {
-    #[serde(rename = "markdown")]
     Markdown,
-    #[serde(rename = "contentRef")]
     ContentRef,
-    #[serde(rename = "toolCall")]
     ToolCall,
-    #[serde(rename = "reasoning")]
     Reasoning,
-    #[serde(rename = "systemNotification")]
     SystemNotification,
-    #[serde(rename = "inputRequest")]
     InputRequest,
-    #[serde(rename = "error")]
     Error,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ResponsePartKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Markdown => serializer.serialize_str("markdown"),
+            Self::ContentRef => serializer.serialize_str("contentRef"),
+            Self::ToolCall => serializer.serialize_str("toolCall"),
+            Self::Reasoning => serializer.serialize_str("reasoning"),
+            Self::SystemNotification => serializer.serialize_str("systemNotification"),
+            Self::InputRequest => serializer.serialize_str("inputRequest"),
+            Self::Error => serializer.serialize_str("error"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ResponsePartKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "markdown" => Self::Markdown,
+            "contentRef" => Self::ContentRef,
+            "toolCall" => Self::ToolCall,
+            "reasoning" => Self::Reasoning,
+            "systemNotification" => Self::SystemNotification,
+            "inputRequest" => Self::InputRequest,
+            "error" => Self::Error,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Status of a tool call in the lifecycle state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolCallStatus {
-    #[serde(rename = "streaming")]
     Streaming,
-    #[serde(rename = "pending-confirmation")]
     PendingConfirmation,
-    #[serde(rename = "running")]
     Running,
     /// Running paused because the MCP server backing this call needs
     /// authentication (typically step-up auth for insufficient scope,
     /// surfacing mid-execution). See {@link ToolCallAuthRequiredState}.
-    #[serde(rename = "auth-required")]
     AuthRequired,
-    #[serde(rename = "pending-result-confirmation")]
     PendingResultConfirmation,
-    #[serde(rename = "completed")]
     Completed,
-    #[serde(rename = "cancelled")]
     Cancelled,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ToolCallStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Streaming => serializer.serialize_str("streaming"),
+            Self::PendingConfirmation => serializer.serialize_str("pending-confirmation"),
+            Self::Running => serializer.serialize_str("running"),
+            Self::AuthRequired => serializer.serialize_str("auth-required"),
+            Self::PendingResultConfirmation => {
+                serializer.serialize_str("pending-result-confirmation")
+            }
+            Self::Completed => serializer.serialize_str("completed"),
+            Self::Cancelled => serializer.serialize_str("cancelled"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ToolCallStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "streaming" => Self::Streaming,
+            "pending-confirmation" => Self::PendingConfirmation,
+            "running" => Self::Running,
+            "auth-required" => Self::AuthRequired,
+            "pending-result-confirmation" => Self::PendingResultConfirmation,
+            "completed" => Self::Completed,
+            "cancelled" => Self::Cancelled,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// How a tool call was confirmed for execution.
@@ -348,30 +624,111 @@ pub enum ToolCallStatus {
 /// - `NotNeeded` — No confirmation required (auto-approved)
 /// - `UserAction` — User explicitly approved
 /// - `Setting` — Approved by a persistent user setting
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolCallConfirmationReason {
-    #[serde(rename = "not-needed")]
     NotNeeded,
-    #[serde(rename = "user-action")]
     UserAction,
-    #[serde(rename = "setting")]
     Setting,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ToolCallConfirmationReason {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::NotNeeded => serializer.serialize_str("not-needed"),
+            Self::UserAction => serializer.serialize_str("user-action"),
+            Self::Setting => serializer.serialize_str("setting"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ToolCallConfirmationReason {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "not-needed" => Self::NotNeeded,
+            "user-action" => Self::UserAction,
+            "setting" => Self::Setting,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Identifies a model judge as the source of a confirmation requirement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolCallRiskAssessmentKind {
-    #[serde(rename = "judge")]
     Judge,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ToolCallRiskAssessmentKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Judge => serializer.serialize_str("judge"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ToolCallRiskAssessmentKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "judge" => Self::Judge,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Lifecycle status of an asynchronous model-judge confirmation decision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolCallRiskAssessmentStatus {
-    #[serde(rename = "loading")]
     Loading,
-    #[serde(rename = "complete")]
     Complete,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ToolCallRiskAssessmentStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Loading => serializer.serialize_str("loading"),
+            Self::Complete => serializer.serialize_str("complete"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ToolCallRiskAssessmentStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "loading" => Self::Loading,
+            "complete" => Self::Complete,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Why a tool call was cancelled.
@@ -386,37 +743,123 @@ pub enum ToolCallCancellationReason {
 }
 
 /// Whether a confirmation option represents an approval or denial action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ConfirmationOptionKind {
-    #[serde(rename = "approve")]
     Approve,
-    #[serde(rename = "deny")]
     Deny,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+impl serde::Serialize for ConfirmationOptionKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Approve => serializer.serialize_str("approve"),
+            Self::Deny => serializer.serialize_str("deny"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ConfirmationOptionKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "approve" => Self::Approve,
+            "deny" => Self::Deny,
+            _ => Self::Unknown(raw),
+        })
+    }
+}
+
+/// Identifies the source of a tool call's implementation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolCallContributorKind {
-    #[serde(rename = "client")]
     Client,
-    #[serde(rename = "mcp")]
     MCP,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ToolCallContributorKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Client => serializer.serialize_str("client"),
+            Self::MCP => serializer.serialize_str("mcp"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ToolCallContributorKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "client" => Self::Client,
+            "mcp" => Self::MCP,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Discriminant for tool result content types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolResultContentType {
-    #[serde(rename = "text")]
     Text,
-    #[serde(rename = "embeddedResource")]
     EmbeddedResource,
-    #[serde(rename = "resource")]
     Resource,
-    #[serde(rename = "fileEdit")]
     FileEdit,
-    #[serde(rename = "terminal")]
     Terminal,
-    #[serde(rename = "subagent")]
     Subagent,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ToolResultContentType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Text => serializer.serialize_str("text"),
+            Self::EmbeddedResource => serializer.serialize_str("embeddedResource"),
+            Self::Resource => serializer.serialize_str("resource"),
+            Self::FileEdit => serializer.serialize_str("fileEdit"),
+            Self::Terminal => serializer.serialize_str("terminal"),
+            Self::Subagent => serializer.serialize_str("subagent"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ToolResultContentType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "text" => Self::Text,
+            "embeddedResource" => Self::EmbeddedResource,
+            "resource" => Self::Resource,
+            "fileEdit" => Self::FileEdit,
+            "terminal" => Self::Terminal,
+            "subagent" => Self::Subagent,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Discriminant for the kind of customization.
@@ -428,24 +871,96 @@ pub enum ToolResultContentType {
 /// {@link CustomizationType.McpServer | `McpServer`} entries surfaced
 /// directly by the host. The remaining types appear only as children of
 /// a container.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CustomizationType {
-    #[serde(rename = "plugin")]
     Plugin,
-    #[serde(rename = "directory")]
     Directory,
-    #[serde(rename = "agent")]
     Agent,
-    #[serde(rename = "skill")]
     Skill,
-    #[serde(rename = "prompt")]
     Prompt,
-    #[serde(rename = "rule")]
     Rule,
-    #[serde(rename = "hook")]
     Hook,
-    #[serde(rename = "mcpServer")]
     McpServer,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for CustomizationType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Plugin => serializer.serialize_str("plugin"),
+            Self::Directory => serializer.serialize_str("directory"),
+            Self::Agent => serializer.serialize_str("agent"),
+            Self::Skill => serializer.serialize_str("skill"),
+            Self::Prompt => serializer.serialize_str("prompt"),
+            Self::Rule => serializer.serialize_str("rule"),
+            Self::Hook => serializer.serialize_str("hook"),
+            Self::McpServer => serializer.serialize_str("mcpServer"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CustomizationType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "plugin" => Self::Plugin,
+            "directory" => Self::Directory,
+            "agent" => Self::Agent,
+            "skill" => Self::Skill,
+            "prompt" => Self::Prompt,
+            "rule" => Self::Rule,
+            "hook" => Self::Hook,
+            "mcpServer" => Self::McpServer,
+            _ => Self::Unknown(raw),
+        })
+    }
+}
+
+/// Scope at which customization enablement is decided.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum CustomizationEnablementKind {
+    Global,
+    Workspace,
+    Session,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for CustomizationEnablementKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Global => serializer.serialize_str("global"),
+            Self::Workspace => serializer.serialize_str("workspace"),
+            Self::Session => serializer.serialize_str("session"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CustomizationEnablementKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "global" => Self::Global,
+            "workspace" => Self::Workspace,
+            "session" => Self::Session,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Discriminant values for {@link CustomizationLoadState}.
@@ -470,40 +985,77 @@ pub enum TerminalClaimKind {
     Session,
 }
 
-/// Discriminant for the {@link McpServerState} union.
+/// Lifecycle status of a terminal process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TerminalLifecycleStatus {
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "exited")]
+    Exited,
+}
+
+/// Discriminant for the {@link McpServerState} union.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum McpServerStatus {
     /// Server has been registered but is not yet running.
-    #[serde(rename = "starting")]
     Starting,
     /// Server is running and serving requests.
-    #[serde(rename = "ready")]
     Ready,
     /// Server is reachable but requires additional authentication before it
     /// can start, or before it can serve a particular request. Carries the
     /// RFC 9728 Protected Resource Metadata the client needs to obtain a
     /// token; the client then pushes the token via the existing
     /// `authenticate` command.
-    #[serde(rename = "authRequired")]
     AuthRequired,
     /// Server failed to start, crashed, or otherwise transitioned to a fatal error.
-    #[serde(rename = "error")]
     Error,
     /// Server has been shut down.
-    #[serde(rename = "stopped")]
     Stopped,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for McpServerStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Starting => serializer.serialize_str("starting"),
+            Self::Ready => serializer.serialize_str("ready"),
+            Self::AuthRequired => serializer.serialize_str("authRequired"),
+            Self::Error => serializer.serialize_str("error"),
+            Self::Stopped => serializer.serialize_str("stopped"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for McpServerStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "starting" => Self::Starting,
+            "ready" => Self::Ready,
+            "authRequired" => Self::AuthRequired,
+            "error" => Self::Error,
+            "stopped" => Self::Stopped,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Why an MCP server is currently in the {@link McpServerStatus.AuthRequired}
 /// state. Mirrors the three failure modes defined by the
 /// [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization.md).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum McpAuthRequiredReason {
     /// No token has been provided yet (HTTP 401, no prior token).
-    #[serde(rename = "required")]
     Required,
     /// A previously valid token expired or was revoked (HTTP 401).
-    #[serde(rename = "expired")]
     Expired,
     /// Step-up auth: a token is present but its scopes are insufficient for
     /// the requested operation (HTTP 403 with
@@ -521,23 +1073,81 @@ pub enum McpAuthRequiredReason {
     /// {@link McpServerCustomization | MCP server} backing a running tool
     /// call so they can present an explicit "grant more access" affordance
     /// tied to the blocked tool call.
-    #[serde(rename = "insufficientScope")]
     InsufficientScope,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for McpAuthRequiredReason {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Required => serializer.serialize_str("required"),
+            Self::Expired => serializer.serialize_str("expired"),
+            Self::InsufficientScope => serializer.serialize_str("insufficientScope"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for McpAuthRequiredReason {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "required" => Self::Required,
+            "expired" => Self::Expired,
+            "insufficientScope" => Self::InsufficientScope,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Computation lifecycle of a {@link ChangesetState}.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChangesetStatus {
     /// The server is still computing the contents of this changeset.
-    #[serde(rename = "computing")]
     Computing,
     /// The changeset has been fully computed and is up-to-date.
-    #[serde(rename = "ready")]
     Ready,
     /// Computation failed. The cause is described by
     /// {@link ChangesetState.error}.
-    #[serde(rename = "error")]
     Error,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ChangesetStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Computing => serializer.serialize_str("computing"),
+            Self::Ready => serializer.serialize_str("ready"),
+            Self::Error => serializer.serialize_str("error"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChangesetStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "computing" => Self::Computing,
+            "ready" => Self::Ready,
+            "error" => Self::Error,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Execution lifecycle of a {@link ChangesetOperation}.
@@ -546,36 +1156,93 @@ pub enum ChangesetStatus {
 /// its progress and outcome are reflected back into changeset state so that
 /// every subscriber observes a consistent view (e.g. a spinner on a "Create
 /// Pull Request" button, or an inline error after a failed "revert").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChangesetOperationStatus {
     /// The operation is ready to be invoked. This is the default when
     /// {@link ChangesetOperation.status} is omitted.
-    #[serde(rename = "idle")]
     Idle,
     /// An invocation of this operation is currently in flight.
-    #[serde(rename = "running")]
     Running,
     /// The most recent invocation failed. The cause is described by
     /// {@link ChangesetOperation.error}.
-    #[serde(rename = "error")]
     Error,
     /// The operation is currently disabled and cannot be invoked.
-    #[serde(rename = "disabled")]
     Disabled,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ChangesetOperationStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Idle => serializer.serialize_str("idle"),
+            Self::Running => serializer.serialize_str("running"),
+            Self::Error => serializer.serialize_str("error"),
+            Self::Disabled => serializer.serialize_str("disabled"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChangesetOperationStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "idle" => Self::Idle,
+            "running" => Self::Running,
+            "error" => Self::Error,
+            "disabled" => Self::Disabled,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Where a {@link ChangesetOperation} can be invoked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChangesetOperationScope {
     /// Applies to the whole changeset.
-    #[serde(rename = "changeset")]
     Changeset,
     /// Applies to a single file within the changeset.
-    #[serde(rename = "resource")]
     Resource,
     /// Applies to a line range within a single file.
-    #[serde(rename = "range")]
     Range,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ChangesetOperationScope {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Changeset => serializer.serialize_str("changeset"),
+            Self::Resource => serializer.serialize_str("resource"),
+            Self::Range => serializer.serialize_str("range"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChangesetOperationScope {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "changeset" => Self::Changeset,
+            "resource" => Self::Resource,
+            "range" => Self::Range,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 /// Discriminant for {@link ResourceChange.type}.
@@ -587,6 +1254,173 @@ pub enum ResourceChangeType {
     Updated,
     #[serde(rename = "deleted")]
     Deleted,
+}
+
+/// Discriminant describing the durable provenance of a session.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SessionOriginKind {
+    /// The session was created as part of an automation run.
+    Automation,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for SessionOriginKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Automation => serializer.serialize_str("automation"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SessionOriginKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "automation" => Self::Automation,
+            _ => Self::Unknown(raw),
+        })
+    }
+}
+
+/// Operations the host currently permits for an automation.
+///
+/// The list on {@link AutomationState.operations} is authoritative and may
+/// change over time. Clients MUST NOT infer permission from capabilities alone:
+/// capabilities describe what the host implementation can support, while
+/// operations describe what is allowed for this particular automation now.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AutomationOperation {
+    /// Replace editable fields using {@link AutomationUpdateRequestedAction | `automation/updateRequested`}.
+    Update,
+    /// Permanently remove the automation using {@link AutomationRemovedAction | `automation/removed`}.
+    Remove,
+    /// Start a manual run using {@link RunAutomationParams | runAutomation}.
+    Run,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for AutomationOperation {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Update => serializer.serialize_str("update"),
+            Self::Remove => serializer.serialize_str("remove"),
+            Self::Run => serializer.serialize_str("run"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AutomationOperation {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "update" => Self::Update,
+            "remove" => Self::Remove,
+            "run" => Self::Run,
+            _ => Self::Unknown(raw),
+        })
+    }
+}
+
+/// How a host handles schedule occurrences missed while automatic execution was
+/// unavailable.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AutomationMisfirePolicy {
+    /// Discard missed occurrences and wait for the next future occurrence.
+    Skip,
+    /// Start at most one catch-up run when execution becomes available, regardless
+    /// of how many occurrences were missed.
+    RunOnce,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for AutomationMisfirePolicy {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Skip => serializer.serialize_str("skip"),
+            Self::RunOnce => serializer.serialize_str("runOnce"),
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AutomationMisfirePolicy {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "skip" => Self::Skip,
+            "runOnce" => Self::RunOnce,
+            _ => Self::Unknown(raw),
+        })
+    }
+}
+
+/// Discriminant for automatic trigger definitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AutomationTriggerKind {
+    /// A portable recurring {@link AutomationSchedule}.
+    #[serde(rename = "schedule")]
+    Schedule,
+    /// A host-defined external event discovered from trigger definitions.
+    #[serde(rename = "event")]
+    Event,
+}
+
+/// Lifecycle status of one automation run.
+///
+/// `completed`, `failed`, and `cancelled` are terminal. A run remains `running`
+/// while any linked session awaits input or client-side work; linked session
+/// state is authoritative for those interactions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AutomationRunStatus {
+    /// The durable run record exists but execution has not started.
+    #[serde(rename = "pending")]
+    Pending,
+    /// One or more linked sessions are executing or awaiting interaction.
+    #[serde(rename = "running")]
+    Running,
+    /// Execution finished successfully.
+    #[serde(rename = "completed")]
+    Completed,
+    /// Execution ended with an error.
+    #[serde(rename = "failed")]
+    Failed,
+    /// Execution ended because cancellation was accepted.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+/// Discriminant describing what created an automation run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AutomationRunOriginKind {
+    /// A client explicitly invoked {@link RunAutomationParams | runAutomation}.
+    #[serde(rename = "manual")]
+    Manual,
+    /// An automatic schedule or event trigger fired.
+    #[serde(rename = "trigger")]
+    Trigger,
 }
 
 // ─── Structs ──────────────────────────────────────────────────────────
@@ -798,8 +1632,8 @@ pub struct AgentCapabilities {
     pub multiple_chats: Option<MultipleChatsCapability>,
     /// The session's agent can be granted tool access to more than one working
     /// directory. The directories are treated as equal peers except where the
-    /// agent advertises {@link MultipleWorkingDirectoriesCapability.immutablePrimary}
-    /// (some backends pin their first directory as a fixed process root).
+    /// agent advertises a protected primary-slot option (some backends pin or
+    /// replace their first directory as a process root).
     ///
     /// When absent, clients MUST NOT mutate a session's or chat's working-directory
     /// set and MUST NOT set more than one entry in
@@ -838,16 +1672,33 @@ pub struct MultipleChatsCapability {
 pub struct MultipleWorkingDirectoriesCapability {
     /// The agent's **first** working directory (index `0` of
     /// {@link CreateSessionParams.workingDirectories}) is an immutable primary:
-    /// it is fixed for the lifetime of the session — clients MUST NOT remove or
-    /// reorder it. Additional directories after it remain equal peers that can be
-    /// added and removed freely.
+    /// its URI is fixed for the lifetime of the session — clients MUST NOT remove,
+    /// reorder, or replace it. Additional directories after it remain equal peers
+    /// that can be added and removed freely. When
+    /// {@link primaryReplacement} is also `true`, clients that recognize that
+    /// capability MUST instead treat the primary as protected and replaceable.
     ///
     /// Advertised by backends whose agent process is rooted at a single directory
-    /// that cannot change once the session has started (e.g. the SDK's primary
-    /// `workingDirectory`). When absent or `false`, all directories are equal
-    /// peers and any of them may be removed.
+    /// that cannot change once the session has started. A backend MAY also
+    /// advertise this with {@link primaryReplacement} for compatibility with
+    /// clients that do not recognize the newer capability: those clients retain
+    /// the safe immutable-primary behavior, while newer clients allow only the
+    /// targeted replacement action. When both are absent or `false`, all
+    /// directories are equal peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub immutable_primary: Option<bool>,
+    /// The agent's first working-directory slot (index `0`) is a protected primary
+    /// whose URI can be atomically replaced with
+    /// `session/workingDirectoryReplaced`. Clients MUST NOT remove that slot with
+    /// generic membership actions; additional directories remain equal peers.
+    ///
+    /// Backends use this when their cwd-bearing directory can move during a
+    /// session. It MAY be `true` together with {@link immutablePrimary}; this
+    /// preserves the immutable-primary guarantee for older clients that do not
+    /// recognize this capability. Clients that recognize this capability MUST
+    /// allow a targeted replacement even when `immutablePrimary` is also `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_replacement: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1152,18 +2003,22 @@ pub struct SessionState {
     /// Human-readable description of what the session is currently doing
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
+    /// Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<SessionOrigin>,
     /// Server-owned project for this session
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectInfo>,
     /// The working directories the session's agent has tool access to, as
-    /// maintained by the `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` actions. Directories are equal peers
-    /// except when the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-    /// entry is then a fixed process root). Individual chats MAY restrict to a
-    /// subset via {@link ChatSummary.workingDirectories | their own
-    /// `workingDirectories`}; a chat that sets none operates against this full
-    /// set.
+    /// maintained by working-directory actions. Directories are equal peers except
+    /// when the agent advertises
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+    /// entry is then a fixed process root), or advertises `primaryReplacement`
+    /// (the first entry is a protected, replaceable primary slot). Individual chats
+    /// MAY restrict to a subset via
+    /// {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+    /// chat that sets none operates against this full set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_directories: Option<Vec<Uri>>,
     /// Lightweight summary of this session's inline annotations channel
@@ -1368,9 +2223,45 @@ pub struct SessionToolClientExecutionRequest {
     /// tool call's client {@link ToolCallContributor}.
     pub client_id: String,
     /// The running tool call the session wants the owning client to execute. The
-    /// host only ever populates this with a {@link ToolCallRunningState} (i.e. a
-    /// {@link ToolCallState} in `running` status).
-    pub tool_call: ToolCallState,
+    /// host only ever populates this with a {@link ToolCallRunningState}.
+    #[serde(
+        serialize_with = "serialize_running_tool_call",
+        deserialize_with = "deserialize_running_tool_call"
+    )]
+    pub tool_call: ToolCallRunningState,
+}
+
+fn serialize_running_tool_call<S>(
+    value: &ToolCallRunningState,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    let mut raw = serde_json::to_value(value).map_err(serde::ser::Error::custom)?;
+    let serde_json::Value::Object(object) = &mut raw else {
+        return Err(serde::ser::Error::custom(
+            "running tool call must serialize to an object",
+        ));
+    };
+    object.insert(
+        "status".to_owned(),
+        serde_json::Value::String("running".to_owned()),
+    );
+    serde::Serialize::serialize(&raw, serializer)
+}
+
+fn deserialize_running_tool_call<'de, D>(deserializer: D) -> Result<ToolCallRunningState, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    if raw.get("status").and_then(serde_json::Value::as_str) != Some("running") {
+        return Err(serde::de::Error::custom(
+            "expected running tool-call status",
+        ));
+    }
+    serde_json::from_value(raw).map_err(serde::de::Error::custom)
 }
 
 /// A tool call blocked on MCP authentication mid-execution, surfaced at the
@@ -1448,18 +2339,22 @@ pub struct SessionSummary {
     /// Human-readable description of what the session is currently doing
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
+    /// Durable {@link AutomationSessionOrigin}, when an automation run created this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<SessionOrigin>,
     /// Server-owned project for this session
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectInfo>,
     /// The working directories the session's agent has tool access to, as
-    /// maintained by the `session/workingDirectorySet` /
-    /// `session/workingDirectoryRemoved` actions. Directories are equal peers
-    /// except when the agent advertises
-    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (the first
-    /// entry is then a fixed process root). Individual chats MAY restrict to a
-    /// subset via {@link ChatSummary.workingDirectories | their own
-    /// `workingDirectories`}; a chat that sets none operates against this full
-    /// set.
+    /// maintained by working-directory actions. Directories are equal peers except
+    /// when the agent advertises
+    /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary} without
+    /// {@link MultipleWorkingDirectoriesCapability.primaryReplacement} (the first
+    /// entry is then a fixed process root), or advertises `primaryReplacement`
+    /// (the first entry is a protected, replaceable primary slot). Individual chats
+    /// MAY restrict to a subset via
+    /// {@link ChatSummary.workingDirectories | their own `workingDirectories`}; a
+    /// chat that sets none operates against this full set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_directories: Option<Vec<Uri>>,
     /// Lightweight summary of this session's inline annotations channel
@@ -1640,7 +2535,8 @@ pub struct ActiveTurn {
 }
 
 /// A message that initiates or steers a turn. Messages can originate from the
-/// user, the agent, a tool, or be system-generated (see {@link MessageOrigin}).
+/// user, the agent, a tool, an automation, or be system-generated (see
+/// {@link MessageOrigin}).
 ///
 /// Attachments MAY be referenced inside {@link Message.text} via their
 /// {@link MessageAttachmentBase.range} field. Attachments without a range are
@@ -2947,8 +3843,6 @@ pub struct PluginCustomization {
     /// out-of-band.
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<JsonObject>,
-    /// Whether this container is currently enabled.
-    pub enabled: bool,
     /// `clientId` of the client that contributed this container. Absent for
     /// server-originated entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2964,6 +3858,9 @@ pub struct PluginCustomization {
     /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<ChildCustomization>>,
+    /// Explicit enablement decisions. See {@link McpServerCustomization.enablement}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enablement: Option<Vec<CustomizationEnablement>>,
     /// Version of the plugin, sourced from the
     /// [Open Plugins](https://open-plugins.com/) manifest's optional
     /// `version` field (semver, e.g. `"1.2.0"`). Absent when the manifest
@@ -3016,8 +3913,6 @@ pub struct ClientPluginCustomization {
     /// out-of-band.
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<JsonObject>,
-    /// Whether this container is currently enabled.
-    pub enabled: bool,
     /// `clientId` of the client that contributed this container. Absent for
     /// server-originated entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3033,6 +3928,9 @@ pub struct ClientPluginCustomization {
     /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<ChildCustomization>>,
+    /// Explicit enablement decisions. See {@link McpServerCustomization.enablement}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enablement: Option<Vec<CustomizationEnablement>>,
     /// Version of the plugin, sourced from the
     /// [Open Plugins](https://open-plugins.com/) manifest's optional
     /// `version` field (semver, e.g. `"1.2.0"`). Absent when the manifest
@@ -3044,6 +3942,16 @@ pub struct ClientPluginCustomization {
     /// Opaque version token used by the host to detect changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nonce: Option<String>,
+    /// Explicit enablement decisions for children this plugin contributes,
+    /// keyed by child name (for MCP servers, the server name as it appears in
+    /// the bundled `.mcp.json`).
+    ///
+    /// Bundled children are discovered by the host rather than published by the
+    /// client, so the client cannot attach `enablement` to them directly. This
+    /// carries the client's global decision for each one; the host applies it
+    /// under the child's durable key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_enablement: Option<std::collections::HashMap<String, Vec<CustomizationEnablement>>>,
 }
 
 /// A directory the host watches for this session.
@@ -3088,8 +3996,6 @@ pub struct DirectoryCustomization {
     /// out-of-band.
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<JsonObject>,
-    /// Whether this container is currently enabled.
-    pub enabled: bool,
     /// `clientId` of the client that contributed this container. Absent for
     /// server-originated entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3105,6 +4011,8 @@ pub struct DirectoryCustomization {
     /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<ChildCustomization>>,
+    /// Whether this container is currently enabled.
+    pub enabled: bool,
     /// Which child customization type this directory holds.
     pub contents: CustomizationType,
     /// Whether clients may write into this directory.
@@ -3154,9 +4062,10 @@ pub struct AgentCustomization {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -3236,9 +4145,10 @@ pub struct SkillCustomization {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -3299,9 +4209,10 @@ pub struct PromptCustomization {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -3359,9 +4270,10 @@ pub struct RuleCustomization {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -3420,9 +4332,10 @@ pub struct HookCustomization {
     /// turned off on its own.
     ///
     /// This flag is independent of the parent container's: the **effective**
-    /// enabled state of a child is
-    /// `container.enabled && (child.enabled ?? true)`, so a disabled container
-    /// disables every child regardless of each child's own flag.
+    /// enabled state of a plugin child is the plugin's derived enabled value and
+    /// `(child.enabled ?? true)`, so a disabled plugin disables every child
+    /// regardless of each child's own flag. A directory child instead uses the
+    /// directory's `enabled` value and its own flag.
     ///
     /// A child is turned on or off by id with
     /// {@link SessionCustomizationToggledAction | `session/customizationToggled`}.
@@ -3471,8 +4384,23 @@ pub struct McpServerCustomization {
     /// out-of-band.
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<JsonObject>,
-    /// Whether this MCP server is currently enabled.
-    pub enabled: bool,
+    /// Explicit enablement decisions for this customization, one entry per scope
+    /// that has one. This is a wire contract: producers MUST publish entries
+    /// sorted by descending specificity (Session, Workspace, then Global).
+    /// The agent host emits at most one Workspace entry, for the session's primary
+    /// working directory. Consumers MAY treat
+    /// `enablement[0]` as the decisive decision and
+    /// `enablement?.[0]?.enabled ?? true` as the effective enabled value. An
+    /// absent or empty array means no explicit decision exists, so the
+    /// customization is enabled by default.
+    ///
+    /// Flows in both directions. A client publishes this alongside a customization
+    /// to assert its global decision, which is authoritative for the Global scope;
+    /// a client always includes its global entry, even when enabled. The host
+    /// publishes the fully resolved set across all scopes, and consumers derive
+    /// the effective enabled value from that set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enablement: Option<Vec<CustomizationEnablement>>,
     /// Current lifecycle state of the MCP server.
     pub state: McpServerState,
     /// An `mcp://`-protocol channel the client uses to side-channel traffic
@@ -3756,9 +4684,8 @@ pub struct TerminalInfo {
     pub title: String,
     /// Who currently holds this terminal
     pub claim: TerminalClaim,
-    /// Process exit code, if the terminal process has exited
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_code: Option<i64>,
+    /// Current terminal process lifecycle.
+    pub lifecycle: TerminalLifecycleState,
 }
 
 /// A terminal claimed by a connected client.
@@ -3775,12 +4702,28 @@ pub struct TerminalClientClaim {
 pub struct TerminalSessionClaim {
     /// Session URI that claimed the terminal
     pub session: Uri,
-    /// Optional turn identifier within the session
+    /// Chat URI that claimed the terminal.
+    pub chat: Uri,
+    /// Optional turn identifier within the chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
     /// Optional tool call identifier within the turn
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+}
+
+/// A terminal process that is still running.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalRunningLifecycleState {}
+
+/// A terminal process that has exited.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalExitedLifecycleState {
+    /// Process exit code, if the runtime reported one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
 }
 
 /// Full state for a single terminal, loaded when a client subscribes to the terminal's URI.
@@ -3805,9 +4748,8 @@ pub struct TerminalState {
     ///
     /// Consumers that need command boundaries can filter by part type.
     pub content: Vec<TerminalContentPart>,
-    /// Process exit code, set when the terminal process exits
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_code: Option<i64>,
+    /// Current terminal process lifecycle.
+    pub lifecycle: TerminalLifecycleState,
     /// Who currently holds this terminal
     pub claim: TerminalClaim,
     /// Whether this terminal emits `terminal/commandExecuted` and
@@ -4123,14 +5065,26 @@ pub struct AnnotationsState {
     pub annotations: Vec<Annotation>,
 }
 
-/// A conversation anchored to a specific file produced by a specific turn,
-/// optionally narrowed to a range within that file.
+/// Provenance of the content an annotation is anchored to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationOrigin {
+    /// Owning session URI.
+    pub session: Uri,
+    /// Owning chat URI, when the annotation is scoped to a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<Uri>,
+    /// Turn identifier within {@link chat}, when the annotation is scoped to a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+}
+
+/// A conversation anchored to a specific file in a session, optionally scoped
+/// to a chat and turn and narrowed to a range within that file.
 ///
-/// {@link turnId} anchors the annotation to the file versions that turn
-/// produced, so a later turn that rewrites the same file does not silently
-/// invalidate the annotation's anchor — clients can resolve {@link resource}
-/// and {@link range} against the turn's changeset. When {@link range} is
-/// omitted the annotation is anchored to the entire file.
+/// {@link origin} identifies the owning session and, when available, the chat
+/// and turn that produced the file version. When {@link range} is omitted the
+/// annotation is anchored to the entire file.
 ///
 /// Every annotation MUST contain at least one {@link AnnotationEntry}. An
 /// {@link AnnotationsSetAction} that creates an annotation therefore carries
@@ -4143,9 +5097,8 @@ pub struct Annotation {
     /// Stable identifier within the annotations channel. Assigned by the client
     /// that dispatches the creating {@link AnnotationsSetAction}.
     pub id: String,
-    /// Turn that produced the file versions this annotation is anchored to.
-    /// Matches a {@link Turn.id} on the owning session.
-    pub turn_id: String,
+    /// Provenance of the content this annotation is anchored to.
+    pub origin: AnnotationOrigin,
     /// The file the annotation is anchored to.
     pub resource: Uri,
     /// Range within {@link resource} the annotation is anchored to. When
@@ -4276,6 +5229,441 @@ pub struct ResourceChange {
     pub r#type: ResourceChangeType,
 }
 
+/// Provenance recorded on a session created for an automation run.
+///
+/// The links let clients navigate from an ordinary session to the task-level
+/// run and its durable definition. The session channel remains authoritative
+/// for this session's transcript, tools, confirmations, and changes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationSessionOrigin {
+    /// Owning {@link AutomationState.resource}.
+    pub automation: Uri,
+    /// Owning {@link AutomationRunState.resource}.
+    pub run: Uri,
+}
+
+/// A portable recurring schedule evaluated in a named time zone.
+///
+/// The expression uses exactly five whitespace-separated fields, in this
+/// order:
+///
+/// | Field | Values |
+/// | --- | --- |
+/// | minute | `0`–`59` |
+/// | hour | `0`–`23` |
+/// | day of month | `1`–`31` |
+/// | month | `1`–`12` or `JAN`–`DEC` |
+/// | day of week | `0`–`7` or `SUN`–`SAT`; both `0` and `7` mean Sunday |
+///
+/// Month and weekday names are ASCII and case-insensitive. Each field accepts
+/// `*`, a single value, an inclusive range (`1-5`), a comma-separated list of
+/// values or ranges (`1,3,8-10`), or a step applied to `*` or a range (for
+/// example, &#42;/15 or `1-30/2`). A step MUST be a positive integer. AHP does
+/// not support seconds, years, macros such as `@daily`, or Quartz extensions
+/// such as `?`, `L`, `W`, and `#`.
+///
+/// Minute, hour, and month must all match. When both day-of-month and
+/// day-of-week are restricted (not `*`), an occurrence matches when either day
+/// field matches, following Unix cron semantics.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationSchedule {
+    /// Five-field AHP cron expression described by {@link AutomationSchedule}.
+    pub expression: String,
+    /// IANA Time Zone Database identifier used to interpret the expression, for
+    /// example `"UTC"` or `"Europe/Berlin"`.
+    pub time_zone: String,
+}
+
+/// Starts runs from a recurring cron schedule evaluated by the host.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationScheduleTrigger {
+    /// Identifier unique and stable within this automation definition. Recorded in
+    /// {@link AutomationTriggeredRunOrigin.triggerId} when this trigger creates a
+    /// run.
+    pub id: String,
+    /// Recurrence and time zone evaluated by the host.
+    pub schedule: AutomationSchedule,
+    /// Policy for missed occurrences. Omission is equivalent to
+    /// {@link AutomationMisfirePolicy.RunOnce}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misfire_policy: Option<AutomationMisfirePolicy>,
+}
+
+/// Starts runs from events understood by the owning host.
+///
+/// Event trigger types, events, and configuration are discovered through
+/// {@link ListAutomationTriggerDefinitionsParams |
+/// listAutomationTriggerDefinitions}. The saved trigger includes the matching
+/// human-readable metadata so it remains displayable without repeating
+/// discovery.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationEventTrigger {
+    /// Identifier unique and stable within this automation definition. Recorded in
+    /// {@link AutomationTriggeredRunOrigin.triggerId} when this trigger creates a
+    /// run.
+    pub id: String,
+    /// Matches {@link AutomationTriggerDefinition.type}.
+    pub r#type: String,
+    /// Host-normalized human-readable trigger type name.
+    pub title: String,
+    /// Optional host-normalized explanation of the trigger source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Selected events for this trigger type.
+    ///
+    /// Event ids carry the trigger semantics. Titles and descriptions are
+    /// last-known display metadata and do not indicate current availability.
+    pub events: Vec<AutomationTriggerEventDefinition>,
+    /// Values described by {@link AutomationTriggerDefinition.configSchema}.
+    /// Clients MUST preserve unknown entries when editing other fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<JsonObject>,
+}
+
+/// Describes one host-defined trigger event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationTriggerEventDefinition {
+    /// Stable event id.
+    pub id: String,
+    /// Human-readable event name.
+    pub title: String,
+    /// Optional longer explanation of when this event fires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Describes one host-defined event trigger type available for a prospective
+/// automation session template.
+///
+/// Trigger definitions are discovery metadata, not durable automation state.
+/// Hosts may return different definitions for different providers, working
+/// directories, or session configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationTriggerDefinition {
+    /// Stable type id stored in {@link AutomationEventTrigger.type}.
+    pub r#type: String,
+    /// Human-readable trigger type name.
+    pub title: String,
+    /// Optional longer explanation of the trigger source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Events available for selection. Saved triggers retain their selected event descriptors.
+    pub events: Vec<AutomationTriggerEventDefinition>,
+    /// Optional schema for {@link AutomationEventTrigger.config}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_schema: Option<ConfigSchema>,
+}
+
+/// Template from which the host creates a fresh session for each automation run.
+///
+/// The host revalidates every selection when the run starts. Definitions never
+/// carry credentials, confirmation decisions, or durable permission grants.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationSessionTemplate {
+    /// Provider id matching {@link AgentInfo.provider}. Omit to use the host's default provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Optional model selection resolved when a run starts. Its
+    /// {@link ModelSelection.id} matches a {@link SessionModelInfo.id} advertised
+    /// by the selected provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelSelection>,
+    /// Optional custom agent selection identified by {@link AgentSelection.uri}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSelection>,
+    /// Ordered working-directory URIs for each created session, equivalent to
+    /// {@link CreateSessionParams.workingDirectories}. Absence means a
+    /// workspace-less session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_directories: Option<Vec<Uri>>,
+    /// Session configuration values equivalent to
+    /// {@link CreateSessionParams.config}, normally obtained from
+    /// {@link ResolveSessionConfigResult.values}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<JsonObject>,
+}
+
+/// Durable, client-editable definition of an automation.
+///
+/// A definition combines the initial automation message, the session template
+/// used for each run, and zero or more automatic triggers. Run history,
+/// timestamps, and currently allowed operations live on
+/// {@link AutomationState} rather than in the definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationDefinition {
+    /// Human-readable automation name.
+    pub title: String,
+    /// Initial message sent to every newly created run session. Its
+    /// {@link Message.origin} kind MUST be {@link MessageKind.Automation}.
+    pub message: Message,
+    /// Template used to create fresh sessions for each run.
+    pub session: AutomationSessionTemplate,
+    /// Whether automatic triggers may create runs. Manual runs remain available
+    /// whenever {@link AutomationOperation.Run} is advertised.
+    pub enabled: bool,
+    /// Automatic triggers. An empty list means manual-only.
+    pub triggers: Vec<AutomationTrigger>,
+    /// Opaque implementation-defined metadata. Clients MUST preserve unknown
+    /// entries when updating the definition.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<JsonObject>,
+}
+
+/// Partial replacement of editable {@link AutomationDefinition} fields.
+///
+/// Omitted fields are unchanged. Supplied arrays and objects replace their
+/// corresponding values in full; they are not merged recursively.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationDefinitionPatch {
+    /// Replacement {@link AutomationDefinition.title}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Replacement {@link AutomationDefinition.message}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<Message>,
+    /// Replacement {@link AutomationDefinition.session}. The host revalidates
+    /// affected event triggers when their discovery context changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<AutomationSessionTemplate>,
+    /// Replacement {@link AutomationDefinition.enabled}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Complete replacement {@link AutomationDefinition.triggers}. The host
+    /// validates event ids and normalizes event-trigger titles and descriptions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggers: Option<Vec<AutomationTrigger>>,
+    /// Complete replacement {@link AutomationDefinition._meta}.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<JsonObject>,
+}
+
+/// Authoritative state of one automation in the
+/// {@link AutomationCatalogState.automations} catalogue.
+///
+/// The host owns trigger evaluation, run claims, run retention, and operation
+/// availability. Clients render this state and submit actions or commands; they
+/// never run a fallback scheduler for a host-owned definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationState {
+    /// Stable `ahp-automation:/<id>` resource identifier.
+    pub resource: Uri,
+    /// Current durable definition.
+    pub definition: AutomationDefinition,
+    /// Earliest schedule occurrence awaiting evaluation, as an ISO 8601 timestamp. It may be in the past while catch-up is pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<String>,
+    /// Newest-first retained run summaries. This is a bounded window; use
+    /// {@link FetchAutomationRunsParams | fetchAutomationRuns} when
+    /// {@link AutomationState.runsNextCursor} is present.
+    pub runs: Vec<AutomationRunSummary>,
+    /// Opaque cursor passed as {@link FetchAutomationRunsParams.cursor} for the next older run-history page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_next_cursor: Option<String>,
+    /// Operations currently permitted for this automation.
+    pub operations: Vec<AutomationOperation>,
+    /// Creation timestamp in ISO 8601 format.
+    pub created_at: String,
+    /// Last definition modification timestamp in ISO 8601 format.
+    pub modified_at: String,
+    /// Opaque host-defined state metadata.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<JsonObject>,
+}
+
+/// Authoritative automation catalogue exposed on the `ahp-automations://`
+/// channel.
+///
+/// A subscription snapshot contains every automation visible to the client.
+/// Subsequent {@link AutomationSetAction | `automation/set`} and
+/// {@link AutomationRemovedAction | `automation/removed`} actions keep the
+/// catalogue synchronized and participate in normal reconnect replay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationCatalogState {
+    /// Full automation states keyed by {@link AutomationState.resource}.
+    pub automations: Vec<AutomationState>,
+    /// Opaque host-defined catalogue metadata.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<JsonObject>,
+}
+
+/// Origin recorded for a client-requested manual run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationManualRunOrigin {}
+
+/// Origin recorded for a run created by one of the automation's triggers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationTriggeredRunOrigin {
+    /// Matches the stable {@link AutomationScheduleTrigger.id} or
+    /// {@link AutomationEventTrigger.id} in the definition.
+    pub trigger_id: String,
+    /// Intended schedule occurrence as an ISO 8601 timestamp. Present for
+    /// schedule triggers and normally absent for event triggers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_for: Option<String>,
+    /// `true` when this is a catch-up run created by
+    /// {@link AutomationMisfirePolicy.RunOnce}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<bool>,
+    /// Host-defined, non-secret event provenance suitable for display or audit.
+    /// This is descriptive context, not an input that clients replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<JsonObject>,
+}
+
+/// A durable run exists but has not begun external execution.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationPendingRunLifecycle {
+    /// Run creation timestamp in ISO 8601 format.
+    pub created_at: String,
+}
+
+/// The run is executing linked sessions or awaiting interaction on them.
+///
+/// Linked {@link SessionState.status} and {@link SessionState.inputNeeded}
+/// remain authoritative for whether user attention or client-side work is
+/// required.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunningRunLifecycle {
+    /// Run creation timestamp in ISO 8601 format.
+    pub created_at: String,
+    /// First execution start timestamp in ISO 8601 format.
+    pub started_at: String,
+}
+
+/// Terminal lifecycle for a successfully completed run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationCompletedRunLifecycle {
+    /// Run creation timestamp in ISO 8601 format.
+    pub created_at: String,
+    /// First execution start timestamp in ISO 8601 format.
+    pub started_at: String,
+    /// Completion timestamp in ISO 8601 format.
+    pub completed_at: String,
+    /// Optional aggregate model usage across all linked sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<UsageInfo>,
+}
+
+/// Terminal lifecycle for a run that ended with an error.
+///
+/// `startedAt` is absent when failure occurred before execution began, such as
+/// session-template validation or workspace preparation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationFailedRunLifecycle {
+    /// Run creation timestamp in ISO 8601 format.
+    pub created_at: String,
+    /// First execution start timestamp in ISO 8601 format, when execution began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// Failure timestamp in ISO 8601 format.
+    pub completed_at: String,
+    /// Stable machine-readable and human-readable failure information.
+    pub error: ErrorInfo,
+}
+
+/// Terminal lifecycle for a cancelled run.
+///
+/// `startedAt` is absent when cancellation completed while the run was still
+/// pending.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationCancelledRunLifecycle {
+    /// Run creation timestamp in ISO 8601 format.
+    pub created_at: String,
+    /// First execution start timestamp in ISO 8601 format, when execution began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// Cancellation completion timestamp in ISO 8601 format.
+    pub completed_at: String,
+}
+
+/// Lightweight projection of a run retained in its automation's history.
+///
+/// A summary contains enough information to render run history without
+/// subscribing to every `ahp-automation-run:` resource.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunSummary {
+    /// Subscribable `ahp-automation-run:` URI matching {@link AutomationRunState.resource}.
+    pub resource: Uri,
+    /// Owning `ahp-automation:` URI matching {@link AutomationRunState.automation}.
+    pub automation: Uri,
+    /// Immutable provenance matching {@link AutomationRunState.origin}.
+    pub origin: AutomationRunOrigin,
+    /// Current or terminal lifecycle snapshot matching {@link AutomationRunState.lifecycle}.
+    pub lifecycle: AutomationRunLifecycle,
+    /// Session matching {@link AutomationRunState.primarySession}, when selected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_session: Option<Uri>,
+    /// Number of entries in {@link AutomationRunState.sessions}.
+    pub session_count: i64,
+    /// Opaque host-defined summary metadata.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<JsonObject>,
+}
+
+/// Authoritative state of one subscribed `ahp-automation-run:` resource.
+///
+/// The run channel owns task-level lifecycle, provenance, and linked-session
+/// membership. Linked session and chat channels remain authoritative for
+/// transcripts, tools, interaction requirements, changesets, and per-session
+/// lifecycle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunState {
+    /// URI of this automation-run channel.
+    pub resource: Uri,
+    /// Owning `ahp-automation:` URI matching {@link AutomationState.resource}.
+    pub automation: Uri,
+    /// Immutable provenance describing how this run was created.
+    pub origin: AutomationRunOrigin,
+    /// Current or terminal lifecycle.
+    pub lifecycle: AutomationRunLifecycle,
+    /// Ordered, unique session URIs belonging to this run, each matching
+    /// {@link SessionState.resource}. Entries may represent retries, parallel
+    /// workers, or delegated attempts.
+    pub sessions: Vec<Uri>,
+    /// Member of {@link AutomationRunState.sessions} that the host recommends opening first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_session: Option<Uri>,
+    /// Opaque host-defined run metadata.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<JsonObject>,
+}
+
+// ─── Customization Enablement Union ───────────────────────────────────────
+
+/// A single explicit customization enablement decision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum CustomizationEnablement {
+    #[serde(rename = "global")]
+    Global { enabled: bool },
+    #[serde(rename = "workspace")]
+    Workspace { uri: Uri, enabled: bool },
+    #[serde(rename = "session")]
+    Session { enabled: bool },
+    #[serde(untagged)]
+    Unknown(serde_json::Value),
+}
+
 /// Raw tool input represented inline or by content reference.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -4399,10 +5787,6 @@ pub enum TerminalClaim {
     Client(TerminalClientClaim),
     #[serde(rename = "session")]
     Session(TerminalSessionClaim),
-    /// Unknown or future variant — preserved as raw JSON for round-trip fidelity.
-    /// Reducers treat this as a no-op.
-    #[serde(untagged)]
-    Unknown(serde_json::Value),
 }
 
 /// A content part within terminal output.
@@ -4471,10 +5855,6 @@ pub enum ChatInputAnswer {
     Submitted(ChatInputAnswered),
     #[serde(rename = "skipped")]
     Skipped(ChatInputSkipped),
-    /// Unknown or future variant — preserved as raw JSON for round-trip fidelity.
-    /// Reducers treat this as a no-op.
-    #[serde(untagged)]
-    Unknown(serde_json::Value),
 }
 
 /// Content block in a tool result.
@@ -4569,10 +5949,6 @@ pub enum CustomizationLoadState {
     Degraded(CustomizationDegradedState),
     #[serde(rename = "error")]
     Error(CustomizationErrorState),
-    /// Unknown or future variant — preserved as raw JSON for round-trip fidelity.
-    /// Reducers treat this as a no-op.
-    #[serde(untagged)]
-    Unknown(serde_json::Value),
 }
 
 /// Discriminated lifecycle status of an MCP server customization.
@@ -4623,6 +5999,16 @@ pub enum ToolCallRiskAssessment {
     Unknown(serde_json::Value),
 }
 
+/// Current lifecycle of a terminal process.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status")]
+pub enum TerminalLifecycleState {
+    #[serde(rename = "running")]
+    Running(TerminalRunningLifecycleState),
+    #[serde(rename = "exited")]
+    Exited(TerminalExitedLifecycleState),
+}
+
 /// One outstanding piece of input a session is blocked on, aggregated across all chats.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
@@ -4634,21 +6020,69 @@ pub enum SessionInputRequest {
     #[serde(rename = "toolClientExecution")]
     ToolClientExecution(SessionToolClientExecutionRequest),
     #[serde(rename = "toolAuthentication")]
-    ToolAuthentication(SessionToolAuthenticationRequest),
+    ToolAuthentication(Box<SessionToolAuthenticationRequest>),
     /// Unknown or future variant — preserved as raw JSON for round-trip fidelity.
     /// Reducers treat this as a no-op.
     #[serde(untagged)]
     Unknown(serde_json::Value),
 }
 
-/// The state payload of a snapshot — root, session, chat, terminal,
-/// changeset, resource-watch, annotations, or content state.
+/// Durable origin of a session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum SessionOrigin {
+    #[serde(rename = "automation")]
+    Automation(AutomationSessionOrigin),
+    /// Unknown or future variant — preserved as raw JSON for round-trip fidelity.
+    /// Reducers treat this as a no-op.
+    #[serde(untagged)]
+    Unknown(serde_json::Value),
+}
+
+/// Automatic trigger for an automation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum AutomationTrigger {
+    #[serde(rename = "schedule")]
+    Schedule(AutomationScheduleTrigger),
+    #[serde(rename = "event")]
+    Event(AutomationEventTrigger),
+}
+
+/// Provenance describing how an automation run was created.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum AutomationRunOrigin {
+    #[serde(rename = "manual")]
+    Manual(AutomationManualRunOrigin),
+    #[serde(rename = "trigger")]
+    Trigger(AutomationTriggeredRunOrigin),
+}
+
+/// Lifecycle of an automation run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status")]
+pub enum AutomationRunLifecycle {
+    #[serde(rename = "pending")]
+    Pending(AutomationPendingRunLifecycle),
+    #[serde(rename = "running")]
+    Running(AutomationRunningRunLifecycle),
+    #[serde(rename = "completed")]
+    Completed(AutomationCompletedRunLifecycle),
+    #[serde(rename = "failed")]
+    Failed(AutomationFailedRunLifecycle),
+    #[serde(rename = "cancelled")]
+    Cancelled(AutomationCancelledRunLifecycle),
+}
+
+/// The state payload of a snapshot.
 ///
 /// Deserialized by trying session first (has required `lifecycle`), then
 /// chat (has required `turns`), then terminal (has required `content`),
 /// then changeset (has required `status` and `files`), then resource-watch
 /// (has required `root` and `recursive`), then annotations (has required
-/// `annotations`), then root.
+/// `annotations`), then the automation catalogue (has required
+/// `automations`), then root.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SnapshotState {
@@ -4658,5 +6092,7 @@ pub enum SnapshotState {
     Changeset(Box<ChangesetState>),
     ResourceWatch(Box<ResourceWatchState>),
     Annotations(Box<AnnotationsState>),
+    Automations(Box<AutomationCatalogState>),
+    AutomationRun(Box<AutomationRunState>),
     Root(Box<RootState>),
 }

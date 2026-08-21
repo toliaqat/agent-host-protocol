@@ -76,7 +76,7 @@ SessionState {
   workingDirectories?: URI[]   // equal-peer working directories
   annotations?: AnnotationsSummary
 
-  lifecycle: 'creating' | 'ready' | 'creationFailed'
+  lifecycle: 'creating' | 'ready' | 'failed'
   creationError?: ErrorInfo
   chats: ChatSummary[]                     // catalog of chats in this session
   defaultChat?: URI                        // input-routing hint
@@ -258,7 +258,7 @@ MessageResourceAttachment {
 }
 ```
 
-A message's `origin.kind` records who produced the message: `user` for a direct user message, `agent` for one the agent produces itself, `tool` for one a tool produces (for example, seeding the first message of a worker chat it spawned), and `systemNotification` for a system-generated notification. For the message that initiates a turn this is also the origin of the turn; for steering or queued messages it is just the origin of that message. A client is only allowed to send `user` messages.
+A message's `origin.kind` records who produced the message: `user` for a direct user message, `agent` for one the agent produces itself, `tool` for one a tool produces (for example, seeding the first message of a worker chat it spawned), `automation` for the initial message emitted by an automation run, and `systemNotification` for a system-generated notification. For the message that initiates a turn this is also the origin of the turn; for steering or queued messages it is just the origin of that message. Direct client-authored chat input uses `user`; clients may also submit an `automation`-origin message as part of an automation definition.
 
 A message's optional `model` / `agent` record the selection it was, or will be, sent with. For historic turns this is the selection actually used, so a client editing or resending a message can retain it; when omitted, the agent host's default applies. A chat also exposes a `draft`: the [`Message`](#user-messages) the user is composing but has not sent yet (including its `model` / `agent`). Clients MAY periodically sync their input state into `draft` via `chat/draftChanged` (debounced, not eager) and SHOULD initialize input UI for an existing chat from any present `draft`.
 
@@ -358,7 +358,7 @@ ErrorResponsePart {
 
 `SystemNotificationResponsePart._meta` carries provider-specific metadata describing what triggered the notification. A host MAY attach a machine-readable descriptor so clients can categorize, icon, group, filter, or localize the notification without parsing `content`. Clients MAY inspect well-known keys for enhanced UI, and MUST render coherently from `content` alone when `_meta` is absent or unrecognized.
 
-Text content uses a **create-then-append** pattern: the server first emits a `chat/responsePart` action to create a new markdown (or reasoning) part with an `id`, then streams text into it via `chat/delta` (or `chat/reasoning`) actions targeting that `partId`. This pattern is extensible to future streaming content types.
+Text content uses a **create-then-append** pattern: the server first emits a `chat/responsePart` action to create a new markdown or reasoning part with an `id`. `chat/delta` targets markdown parts only, while `chat/reasoning` targets reasoning parts only. This pattern is extensible to future streaming content types.
 
 Clients fetch `ContentRef` content separately via the `resourceRead(uri)` command. This keeps the state tree small and serializable.
 
@@ -572,32 +572,16 @@ sequenceDiagram
 
 If the `turnId` is not found in the completed turns array, the action is a no-op.
 
-## Session Forking
-
-A new session can be created as a **fork** of an existing session by providing the optional `fork` field in `createSession`. The server populates the new session with content from the source session up to and including the response of the specified turn.
-
-```typescript
-createSession({
-  session: 'ahp-session:/<new-uuid>',
-  provider: 'copilot',
-  fork: {
-    session: 'ahp-session:/<source-uuid>',
-    turnId: 't-3',     // copy turns through t-3
-  },
-});
-```
-
-The forked session is an independent copy — subsequent changes to either session do not affect the other. The server broadcasts `root/sessionAdded` for the new session as usual.
-
 ## Multiroot Sessions
 
 A session can be granted tool access to more than one working directory when the
 agent advertises the `multipleWorkingDirectories` capability. The directories are
-**equal peers** unless the agent advertises
-`multipleWorkingDirectories.immutablePrimary`, in which case the first entry
-(`workingDirectories[0]`) is a fixed primary root that clients MUST NOT remove or
-reorder — the remaining entries stay equal peers that can be added and removed
-freely.
+**equal peers** unless the agent advertises a protected-primary option. With
+`multipleWorkingDirectories.immutablePrimary`, the first entry
+(`workingDirectories[0]`) is a fixed primary root. With
+`multipleWorkingDirectories.primaryReplacement`, it is a protected primary slot
+that can only be atomically replaced. The remaining entries stay equal peers that
+can be added and removed freely.
 
 ### Creating a multiroot session
 
@@ -618,9 +602,18 @@ A client MUST NOT pass more than one entry unless the agent advertises
 `multipleWorkingDirectories`. Servers without that capability treat only the
 first entry as the session's working directory and ignore the rest.
 
-When the agent advertises `multipleWorkingDirectories.immutablePrimary`, the
-first entry (`workingDirectories[0]`) is a fixed process root for the lifetime of
-the session — clients MUST NOT remove or reorder it.
+When the agent advertises `multipleWorkingDirectories.immutablePrimary` without
+`primaryReplacement`, the first entry (`workingDirectories[0]`) is a fixed
+process root for the lifetime of the session — clients MUST NOT remove, reorder,
+or replace it.
+
+When the agent advertises `multipleWorkingDirectories.primaryReplacement`, the
+first entry is a protected, replaceable primary slot. Clients MUST NOT remove it
+with a generic membership action; they instead use
+`session/workingDirectoryReplaced`. A backend MAY also advertise
+`immutablePrimary: true` for compatibility with older clients: clients that do
+not recognize `primaryReplacement` retain the safe immutable-primary behavior,
+while clients that do recognize it allow only the targeted replacement action.
 
 Forked sessions ignore `workingDirectories` — they inherit the working
 directories of the source session.
@@ -634,8 +627,9 @@ mutate it by **dispatching actions**, not by calling commands:
 | --- | --- |
 | `session/workingDirectorySet` | Adds `directory` to the set (creating it if absent). A no-op when the directory is already present. |
 | `session/workingDirectoryRemoved` | Removes `directory` from the set. A no-op when it is not present. There is no atomic backend "remove one" primitive — the host reconfigures its agent to the reduced set. A host MAY decline to apply the removal (e.g. the immutable primary at index 0), leaving the set unchanged. |
+| `session/workingDirectoryReplaced` | Targeted compare-and-swap replacement of any entry that deduplicates `replacement`, preserving every other directory's relative order. An existing replacement after the target moves to the target's position (`[A, B, C]`, `B -> C` becomes `[A, C]`); an earlier replacement stays in place and the target is removed (`[A, B, C]`, `C -> A` becomes `[A, B]`). A no-op when `directory` is absent. Replacing index `0` additionally requires `primaryReplacement`. |
 
-Both are `@clientDispatchable`. The resulting set is observed on
+All three are `@clientDispatchable`. The resulting set is observed on
 `SessionState.workingDirectories` like any other state — there is no separate
 result payload.
 
@@ -647,7 +641,16 @@ result payload.
 > layer, not in the reducer: a client MUST NOT dispatch a removal (or reorder) of
 > the primary, and a host MAY reject or reconcile one that arrives.
 
-Before dispatching either action, a client MUST verify that the agent advertises
+> **How replacement is enforced.** The host applies the backend side effect
+> before broadcasting `session/workingDirectoryReplaced`; otherwise it rejects
+> the action. When the target is index `0`, the host also validates the
+> `primaryReplacement` capability, including when `immutablePrimary` is also
+> `true`. The compare-and-swap payload prevents a stale client from replacing a
+> directory URI it no longer observes. Deduplication retains an existing earlier
+> replacement, so an action targeting a later entry cannot move the primary at
+> index `0`.
+
+Before dispatching any directory action, a client MUST verify that the agent advertises
 `multipleWorkingDirectories`.
 
 ### Per-chat working-directory subsets

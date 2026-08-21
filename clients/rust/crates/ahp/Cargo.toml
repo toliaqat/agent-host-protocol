@@ -16,6 +16,9 @@ categories = ["api-bindings", "asynchronous", "network-programming"]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[lints]
+workspace = true
+
 [dependencies]
 ahp-types = { workspace = true }
 serde = { workspace = true }
@@ -23,6 +26,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+jiff = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

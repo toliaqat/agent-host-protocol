@@ -2,7 +2,6 @@ package ahp
 
 import (
 	"encoding/json"
-	"sync"
 	"time"
 
 	"github.com/microsoft/agent-host-protocol/clients/go/ahptypes"
@@ -26,35 +25,16 @@ const (
 	ReduceOutcomeOutOfScope
 )
 
-// ─── Injectable timestamp ──────────────────────────────────────────────
-
-var (
-	nowMu       sync.RWMutex
-	nowProvider func() int64 = func() int64 { return time.Now().UnixMilli() }
-)
-
-// SetNowProvider overrides the clock reducers use to stamp modifiedAt fields.
-// Chat modifiedAt values are formatted as ISO 8601 strings from this clock;
-// session summary modifiedAt keeps the numeric millisecond timestamp. Pass nil
-// to restore the default ([time.Now].UnixMilli).
-func SetNowProvider(fn func() int64) {
-	nowMu.Lock()
-	defer nowMu.Unlock()
-	if fn == nil {
-		nowProvider = func() int64 { return time.Now().UnixMilli() }
-	} else {
-		nowProvider = fn
+func addMillisecondsToTimestamp(timestamp string, duration int64) string {
+	start, err := time.Parse(time.RFC3339Nano, timestamp)
+	if err != nil {
+		panic("invalid ISO 8601 timestamp: " + timestamp)
 	}
-}
-
-func nowMs() int64 {
-	nowMu.RLock()
-	defer nowMu.RUnlock()
-	return nowProvider()
-}
-
-func nowISOString() string {
-	return time.UnixMilli(nowMs()).UTC().Format("2006-01-02T15:04:05.000Z")
+	delta := time.Duration(duration) * time.Millisecond
+	if int64(delta/time.Millisecond) != duration {
+		panic("timestamp duration overflows time.Duration")
+	}
+	return start.Add(delta).UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 // ─── Status helpers ────────────────────────────────────────────────────
@@ -217,10 +197,6 @@ func refreshSummaryStatus(state *ahptypes.ChatState) {
 	state.Status = summaryStatus(state, nil)
 }
 
-func touchChatModified(state *ahptypes.ChatState) {
-	state.ModifiedAt = nowISOString()
-}
-
 // ─── Active-turn helpers ───────────────────────────────────────────────
 
 func endTurn(state *ahptypes.ChatState, turnID string, duration int64, turnState ahptypes.TurnState, terminalStatus *ahptypes.SessionStatus, errorPart *ahptypes.ErrorResponsePart) ReduceOutcome {
@@ -282,7 +258,7 @@ func endTurn(state *ahptypes.ChatState, turnID string, duration int64, turnState
 	}
 
 	state.Turns = append(state.Turns, turn)
-	state.ModifiedAt = nowISOString()
+	state.ModifiedAt = addMillisecondsToTimestamp(active.StartedAt, duration)
 	state.Status = summaryStatus(state, terminalStatus)
 	return ReduceOutcomeApplied
 }
@@ -304,7 +280,6 @@ func upsertInputRequest(state *ahptypes.ChatState, req ahptypes.ChatInputRequest
 			}
 			state.ActiveTurn.ResponseParts = parts
 			state.Status = summaryStatus(state, nil)
-			touchChatModified(state)
 			state.Status = withStatusFlag(state.Status, ahptypes.SessionStatusIsRead, false)
 			return ReduceOutcomeApplied
 		}
@@ -316,7 +291,6 @@ func upsertInputRequest(state *ahptypes.ChatState, req ahptypes.ChatInputRequest
 		},
 	})
 	state.Status = summaryStatus(state, nil)
-	touchChatModified(state)
 	state.Status = withStatusFlag(state.Status, ahptypes.SessionStatusIsRead, false)
 	return ReduceOutcomeApplied
 }
@@ -377,18 +351,38 @@ func containerChildren(c *ahptypes.Customization) *[]ahptypes.ChildCustomization
 	return nil
 }
 
-func setContainerEnabled(c *ahptypes.Customization, enabled bool) {
-	switch v := c.Value.(type) {
-	case *ahptypes.PluginCustomization:
-		v.Enabled = enabled
-	case *ahptypes.DirectoryCustomization:
-		v.Enabled = enabled
-	case *ahptypes.McpServerCustomization:
-		v.Enabled = enabled
+func effectiveEnablement(enablement []ahptypes.CustomizationEnablement) bool {
+	if len(enablement) == 0 {
+		return true
+	}
+	switch decision := enablement[0].Value.(type) {
+	case *ahptypes.CustomizationEnablementGlobal:
+		return decision.Enabled
+	case *ahptypes.CustomizationEnablementWorkspace:
+		return decision.Enabled
+	case *ahptypes.CustomizationEnablementSession:
+		return decision.Enabled
+	default:
+		return true
 	}
 }
 
-func setChildEnabled(c *ahptypes.ChildCustomization, enabled bool) {
+func applyContainerEnablement(c *ahptypes.Customization, enablement []ahptypes.CustomizationEnablement) {
+	enabled := effectiveEnablement(enablement)
+	provenance := append([]ahptypes.CustomizationEnablement(nil), enablement...)
+	switch v := c.Value.(type) {
+	case *ahptypes.PluginCustomization:
+		v.Enablement = provenance
+	case *ahptypes.DirectoryCustomization:
+		v.Enabled = enabled
+	case *ahptypes.McpServerCustomization:
+		v.Enablement = provenance
+	}
+}
+
+func applyChildEnablement(c *ahptypes.ChildCustomization, enablement []ahptypes.CustomizationEnablement) {
+	enabled := effectiveEnablement(enablement)
+	provenance := append([]ahptypes.CustomizationEnablement(nil), enablement...)
 	switch v := c.Value.(type) {
 	case *ahptypes.AgentCustomization:
 		v.Enabled = &enabled
@@ -401,15 +395,15 @@ func setChildEnabled(c *ahptypes.ChildCustomization, enabled bool) {
 	case *ahptypes.HookCustomization:
 		v.Enabled = &enabled
 	case *ahptypes.McpServerCustomization:
-		v.Enabled = enabled
+		v.Enablement = provenance
 	}
 }
 
-func applyToggle(list []ahptypes.Customization, id string, enabled bool) bool {
+func applyToggle(list []ahptypes.Customization, id string, enablement []ahptypes.CustomizationEnablement) bool {
 	for i := range list {
 		got, ok := customizationID(list[i])
 		if ok && got == id {
-			setContainerEnabled(&list[i], enabled)
+			applyContainerEnablement(&list[i], enablement)
 			return true
 		}
 	}
@@ -421,7 +415,7 @@ func applyToggle(list []ahptypes.Customization, id string, enabled bool) bool {
 		for j := range *children {
 			got, ok := childCustomizationID((*children)[j])
 			if ok && got == id {
-				setChildEnabled(&(*children)[j], enabled)
+				applyChildEnablement(&(*children)[j], enablement)
 				return true
 			}
 		}
@@ -709,7 +703,6 @@ func ApplyActionToChat(state *ahptypes.ChatState, action ahptypes.StateAction) R
 				Response: &response,
 			}
 			refreshSummaryStatus(state)
-			touchChatModified(state)
 			return ReduceOutcomeApplied
 		}
 		return ReduceOutcomeNoOp
@@ -835,7 +828,7 @@ func ApplyActionToSession(state *ahptypes.SessionState, action ahptypes.StateAct
 		state.Lifecycle = ahptypes.SessionLifecycleReady
 		return ReduceOutcomeApplied
 	case *ahptypes.SessionCreationFailedAction:
-		state.Lifecycle = ahptypes.SessionLifecycleCreationFailed
+		state.Lifecycle = ahptypes.SessionLifecycleFailed
 		errCopy := a.Error
 		state.CreationError = &errCopy
 		return ReduceOutcomeApplied
@@ -942,6 +935,33 @@ func ApplyActionToSession(state *ahptypes.SessionState, action ahptypes.StateAct
 			}
 		}
 		return ReduceOutcomeNoOp
+	case *ahptypes.SessionWorkingDirectoryReplacedAction:
+		idx := -1
+		for i, directory := range state.WorkingDirectories {
+			if directory == a.Directory {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return ReduceOutcomeNoOp
+		}
+		for i := 0; i < idx; i++ {
+			if state.WorkingDirectories[i] == a.Replacement {
+				state.WorkingDirectories = append(state.WorkingDirectories[:idx], state.WorkingDirectories[idx+1:]...)
+				return ReduceOutcomeApplied
+			}
+		}
+		updated := make([]ahptypes.URI, 0, len(state.WorkingDirectories))
+		for i, directory := range state.WorkingDirectories {
+			if i == idx {
+				updated = append(updated, a.Replacement)
+			} else if directory != a.Replacement {
+				updated = append(updated, directory)
+			}
+		}
+		state.WorkingDirectories = updated
+		return ReduceOutcomeApplied
 	case *ahptypes.SessionInputNeededSetAction:
 		id, ok := sessionInputRequestID(a.Request)
 		if !ok {
@@ -976,7 +996,7 @@ func ApplyActionToSession(state *ahptypes.SessionState, action ahptypes.StateAct
 		if state.Customizations == nil {
 			return ReduceOutcomeNoOp
 		}
-		if applyToggle(state.Customizations, a.Id, a.Enabled) {
+		if applyToggle(state.Customizations, a.Id, a.Enablement) {
 			return ReduceOutcomeApplied
 		}
 		return ReduceOutcomeNoOp
@@ -1046,7 +1066,7 @@ func applyTurnStarted(state *ahptypes.ChatState, a *ahptypes.ChatTurnStartedActi
 		ResponseParts: []ahptypes.ResponsePart{},
 	}
 	state.Status = summaryStatus(state, nil)
-	state.ModifiedAt = nowISOString()
+	state.ModifiedAt = a.StartedAt
 	state.Status = withStatusFlag(state.Status, ahptypes.SessionStatusIsRead, false)
 
 	if a.QueuedMessageId != nil {
@@ -1524,7 +1544,6 @@ func applyTruncated(state *ahptypes.ChatState, turnID *string) ReduceOutcome {
 		state.Turns = state.Turns[:idx+1]
 	}
 	state.ActiveTurn = nil
-	touchChatModified(state)
 	state.Status = summaryStatus(state, nil)
 	return ReduceOutcomeApplied
 }
@@ -1550,7 +1569,6 @@ func applyInputAnswerChanged(state *ahptypes.ChatState, a *ahptypes.ChatInputAns
 		if len(req.Answers) == 0 {
 			req.Answers = nil
 		}
-		touchChatModified(state)
 		return ReduceOutcomeApplied
 	}
 	return ReduceOutcomeNoOp
@@ -1585,7 +1603,10 @@ func ApplyActionToTerminal(state *ahptypes.TerminalState, action ahptypes.StateA
 		state.Cwd = &cwd
 		return ReduceOutcomeApplied
 	case *ahptypes.TerminalExitedAction:
-		state.ExitCode = a.ExitCode
+		state.Lifecycle = ahptypes.TerminalLifecycleState{Value: &ahptypes.TerminalExitedLifecycleState{
+			Status:   ahptypes.TerminalLifecycleStatusExited,
+			ExitCode: a.ExitCode,
+		}}
 		return ReduceOutcomeApplied
 	case *ahptypes.TerminalClearedAction:
 		state.Content = []ahptypes.TerminalContentPart{}
@@ -1705,7 +1726,6 @@ func ApplyActionToChangeset(state *ahptypes.ChangesetState, action ahptypes.Stat
 		if a.Operations != nil {
 			state.Operations = a.Operations
 		}
-		state.Error = a.Error
 		return ReduceOutcomeApplied
 
 	case *ahptypes.ChangesetOperationsChangedAction:
@@ -1756,8 +1776,8 @@ func ApplyActionToAnnotations(state *ahptypes.AnnotationsState, action ahptypes.
 	case *ahptypes.AnnotationsUpdatedAction:
 		for i := range state.Annotations {
 			if state.Annotations[i].Id == a.AnnotationId {
-				if a.TurnId != nil {
-					state.Annotations[i].TurnId = *a.TurnId
+				if a.Origin != nil {
+					state.Annotations[i].Origin = *a.Origin
 				}
 				if a.Resource != nil {
 					state.Annotations[i].Resource = *a.Resource
@@ -1829,6 +1849,67 @@ func ApplyActionToAnnotations(state *ahptypes.AnnotationsState, action ahptypes.
 func ApplyActionToResourceWatch(state *ahptypes.ResourceWatchState, action ahptypes.StateAction) ReduceOutcome {
 	switch action.Value.(type) {
 	case *ahptypes.ResourceWatchChangedAction:
+		return ReduceOutcomeNoOp
+	}
+	return ReduceOutcomeOutOfScope
+}
+
+// ApplyActionToAutomation applies an action to automation catalogue state.
+func ApplyActionToAutomation(state *ahptypes.AutomationCatalogState, action ahptypes.StateAction) ReduceOutcome {
+	switch a := action.Value.(type) {
+	case *ahptypes.AutomationCreateRequestedAction, *ahptypes.AutomationUpdateRequestedAction:
+		return ReduceOutcomeNoOp
+	case *ahptypes.AutomationSetAction:
+		for i := range state.Automations {
+			if state.Automations[i].Resource == a.Automation.Resource {
+				state.Automations[i] = a.Automation
+				return ReduceOutcomeApplied
+			}
+		}
+		state.Automations = append(state.Automations, a.Automation)
+		return ReduceOutcomeApplied
+	case *ahptypes.AutomationRemovedAction:
+		for i := range state.Automations {
+			if state.Automations[i].Resource == a.Resource {
+				state.Automations = append(state.Automations[:i], state.Automations[i+1:]...)
+				return ReduceOutcomeApplied
+			}
+		}
+		return ReduceOutcomeNoOp
+	}
+	return ReduceOutcomeOutOfScope
+}
+
+// ApplyActionToAutomationRun applies an action to automation-run state.
+func ApplyActionToAutomationRun(state *ahptypes.AutomationRunState, action ahptypes.StateAction) ReduceOutcome {
+	switch a := action.Value.(type) {
+	case *ahptypes.AutomationRunLifecycleChangedAction:
+		state.Lifecycle = a.Lifecycle
+		return ReduceOutcomeApplied
+	case *ahptypes.AutomationRunSessionSetAction:
+		for _, session := range state.Sessions {
+			if session == a.Session {
+				return ReduceOutcomeNoOp
+			}
+		}
+		state.Sessions = append(state.Sessions, a.Session)
+		return ReduceOutcomeApplied
+	case *ahptypes.AutomationRunSessionRemovedAction:
+		for i, session := range state.Sessions {
+			if session != a.Session {
+				continue
+			}
+			state.Sessions = append(state.Sessions[:i], state.Sessions[i+1:]...)
+			if state.PrimarySession != nil && *state.PrimarySession == a.Session {
+				state.PrimarySession = nil
+			}
+			return ReduceOutcomeApplied
+		}
+		return ReduceOutcomeNoOp
+	case *ahptypes.AutomationRunPrimarySessionChangedAction:
+		state.PrimarySession = a.PrimarySession
+		return ReduceOutcomeApplied
+	case *ahptypes.AutomationRunCancelRequestedAction:
 		return ReduceOutcomeNoOp
 	}
 	return ReduceOutcomeOutOfScope

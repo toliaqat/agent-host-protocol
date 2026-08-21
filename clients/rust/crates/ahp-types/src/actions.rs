@@ -13,194 +13,396 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 
 #[allow(unused_imports)]
 use crate::state::{
-    AgentInfo, AgentSelection, Annotation, AnnotationEntry, Changeset, ChangesetFile,
-    ChangesetOperation, ChangesetOperationStatus, ChangesetStatus, ChatInputAnswer,
-    ChatInputRequest, ChatInputResponseKind, ChatInteractivity, ChatOrigin, ChatSummary,
-    ConfirmationOption, ContentRef, Customization, ErrorInfo, ErrorResponsePart,
-    McpAuthRequirement, McpServerState, Message, ModelSelection, PendingMessageKind, ResponsePart,
-    SessionActiveClient, SessionInputRequest, SideChatSelection, TerminalClaim, TerminalInfo,
-    TextRange, ToolCallCancellationReason, ToolCallConfirmationReason, ToolCallContributor,
-    ToolCallResult, ToolCallRiskAssessment, ToolDefinition, ToolInput, ToolResultContent, Turn,
-    UsageInfo,
+    AgentInfo, AgentSelection, Annotation, AnnotationEntry, AnnotationOrigin, AutomationDefinition,
+    AutomationDefinitionPatch, AutomationRunLifecycle, AutomationRunSummary, AutomationState,
+    Changeset, ChangesetFile, ChangesetOperation, ChangesetOperationStatus, ChangesetStatus,
+    ChatInputAnswer, ChatInputRequest, ChatInputResponseKind, ChatInteractivity, ChatOrigin,
+    ChatSummary, ConfirmationOption, ContentRef, Customization, CustomizationEnablement, ErrorInfo,
+    ErrorResponsePart, McpAuthRequirement, McpServerState, Message, ModelSelection,
+    PendingMessageKind, ResponsePart, SessionActiveClient, SessionInputRequest, SideChatSelection,
+    TerminalClaim, TerminalInfo, TextRange, ToolCallCancellationReason, ToolCallConfirmationReason,
+    ToolCallContributor, ToolCallResult, ToolCallRiskAssessment, ToolDefinition, ToolInput,
+    ToolResultContent, Turn, UsageInfo,
 };
 
 // ─── ActionType ──────────────────────────────────────────────────────
 
 /// Discriminant values for all state actions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActionType {
-    #[serde(rename = "root/agentsChanged")]
     RootAgentsChanged,
-    #[serde(rename = "root/activeSessionsChanged")]
     RootActiveSessionsChanged,
-    #[serde(rename = "session/ready")]
     SessionReady,
-    #[serde(rename = "session/creationFailed")]
     SessionCreationFailed,
-    #[serde(rename = "session/chatAdded")]
     SessionChatAdded,
-    #[serde(rename = "session/chatRemoved")]
     SessionChatRemoved,
-    #[serde(rename = "session/chatUpdated")]
     SessionChatUpdated,
-    #[serde(rename = "session/defaultChatChanged")]
     SessionDefaultChatChanged,
-    #[serde(rename = "chat/turnStarted")]
     ChatTurnStarted,
-    #[serde(rename = "chat/delta")]
     ChatDelta,
-    #[serde(rename = "chat/responsePart")]
     ChatResponsePart,
-    #[serde(rename = "chat/toolCallStart")]
     ChatToolCallStart,
-    #[serde(rename = "chat/toolCallDelta")]
     ChatToolCallDelta,
-    #[serde(rename = "chat/toolCallReady")]
     ChatToolCallReady,
-    #[serde(rename = "chat/toolCallConfirmed")]
     ChatToolCallConfirmed,
-    #[serde(rename = "chat/toolCallComplete")]
     ChatToolCallComplete,
-    #[serde(rename = "chat/toolCallResultConfirmed")]
     ChatToolCallResultConfirmed,
-    #[serde(rename = "chat/toolCallContentChanged")]
     ChatToolCallContentChanged,
-    #[serde(rename = "chat/toolCallAuthRequired")]
     ChatToolCallAuthRequired,
-    #[serde(rename = "chat/toolCallAuthResolved")]
     ChatToolCallAuthResolved,
-    #[serde(rename = "chat/turnComplete")]
     ChatTurnComplete,
-    #[serde(rename = "chat/turnCancelled")]
     ChatTurnCancelled,
-    #[serde(rename = "chat/error")]
     ChatError,
-    #[serde(rename = "chat/turnResume")]
     ChatTurnResume,
-    #[serde(rename = "chat/activityChanged")]
     ChatActivityChanged,
-    #[serde(rename = "chat/workingDirectorySet")]
     ChatWorkingDirectorySet,
-    #[serde(rename = "chat/workingDirectoryRemoved")]
     ChatWorkingDirectoryRemoved,
-    #[serde(rename = "session/titleChanged")]
     SessionTitleChanged,
-    #[serde(rename = "chat/usage")]
     ChatUsage,
-    #[serde(rename = "chat/reasoning")]
     ChatReasoning,
-    #[serde(rename = "session/serverToolsChanged")]
     SessionServerToolsChanged,
-    #[serde(rename = "session/activeClientSet")]
     SessionActiveClientSet,
-    #[serde(rename = "session/activeClientRemoved")]
     SessionActiveClientRemoved,
-    #[serde(rename = "session/workingDirectorySet")]
     SessionWorkingDirectorySet,
-    #[serde(rename = "session/workingDirectoryRemoved")]
     SessionWorkingDirectoryRemoved,
-    #[serde(rename = "session/inputNeededSet")]
+    SessionWorkingDirectoryReplaced,
     SessionInputNeededSet,
-    #[serde(rename = "session/inputNeededRemoved")]
     SessionInputNeededRemoved,
-    #[serde(rename = "chat/pendingMessageSet")]
     ChatPendingMessageSet,
-    #[serde(rename = "chat/pendingMessageRemoved")]
     ChatPendingMessageRemoved,
-    #[serde(rename = "chat/queuedMessagesReordered")]
     ChatQueuedMessagesReordered,
-    #[serde(rename = "chat/draftChanged")]
     ChatDraftChanged,
-    #[serde(rename = "chat/inputRequested")]
     ChatInputRequested,
-    #[serde(rename = "chat/inputAnswerChanged")]
     ChatInputAnswerChanged,
-    #[serde(rename = "chat/inputCompleted")]
     ChatInputCompleted,
-    #[serde(rename = "session/customizationsChanged")]
     SessionCustomizationsChanged,
-    #[serde(rename = "session/customizationToggled")]
     SessionCustomizationToggled,
-    #[serde(rename = "session/customizationUpdated")]
     SessionCustomizationUpdated,
-    #[serde(rename = "session/customizationRemoved")]
     SessionCustomizationRemoved,
-    #[serde(rename = "session/mcpServerStateChanged")]
     SessionMcpServerStateChanged,
-    #[serde(rename = "session/mcpServerStartRequested")]
     SessionMcpServerStartRequested,
-    #[serde(rename = "session/mcpServerStopRequested")]
     SessionMcpServerStopRequested,
-    #[serde(rename = "chat/truncated")]
     ChatTruncated,
-    #[serde(rename = "chat/turnsLoaded")]
     ChatTurnsLoaded,
-    #[serde(rename = "session/isReadChanged")]
     SessionIsReadChanged,
-    #[serde(rename = "session/isArchivedChanged")]
     SessionIsArchivedChanged,
-    #[serde(rename = "session/activityChanged")]
     SessionActivityChanged,
-    #[serde(rename = "session/changesetsChanged")]
     SessionChangesetsChanged,
-    #[serde(rename = "session/configChanged")]
     SessionConfigChanged,
-    #[serde(rename = "session/metaChanged")]
     SessionMetaChanged,
-    #[serde(rename = "changeset/statusChanged")]
     ChangesetStatusChanged,
-    #[serde(rename = "changeset/fileSet")]
     ChangesetFileSet,
-    #[serde(rename = "changeset/fileRemoved")]
     ChangesetFileRemoved,
-    #[serde(rename = "changeset/filesReviewChanged")]
     ChangesetFilesReviewChanged,
-    #[serde(rename = "changeset/contentChanged")]
     ChangesetContentChanged,
-    #[serde(rename = "changeset/operationsChanged")]
     ChangesetOperationsChanged,
-    #[serde(rename = "changeset/operationStatusChanged")]
     ChangesetOperationStatusChanged,
-    #[serde(rename = "changeset/cleared")]
     ChangesetCleared,
-    #[serde(rename = "annotations/set")]
     AnnotationsSet,
-    #[serde(rename = "annotations/updated")]
     AnnotationsUpdated,
-    #[serde(rename = "annotations/removed")]
     AnnotationsRemoved,
-    #[serde(rename = "annotations/entrySet")]
     AnnotationsEntrySet,
-    #[serde(rename = "annotations/entryRemoved")]
     AnnotationsEntryRemoved,
-    #[serde(rename = "root/terminalsChanged")]
     RootTerminalsChanged,
-    #[serde(rename = "root/configChanged")]
     RootConfigChanged,
-    #[serde(rename = "terminal/data")]
     TerminalData,
-    #[serde(rename = "terminal/input")]
     TerminalInput,
-    #[serde(rename = "terminal/resized")]
     TerminalResized,
-    #[serde(rename = "terminal/claimed")]
     TerminalClaimed,
-    #[serde(rename = "terminal/titleChanged")]
     TerminalTitleChanged,
-    #[serde(rename = "terminal/cwdChanged")]
     TerminalCwdChanged,
-    #[serde(rename = "terminal/exited")]
     TerminalExited,
-    #[serde(rename = "terminal/cleared")]
     TerminalCleared,
-    #[serde(rename = "terminal/commandDetectionAvailable")]
     TerminalCommandDetectionAvailable,
-    #[serde(rename = "terminal/commandExecuted")]
     TerminalCommandExecuted,
-    #[serde(rename = "terminal/commandFinished")]
     TerminalCommandFinished,
-    #[serde(rename = "resourceWatch/changed")]
     ResourceWatchChanged,
+    AutomationCreateRequested,
+    AutomationUpdateRequested,
+    AutomationSet,
+    AutomationRemoved,
+    AutomationRunLifecycleChanged,
+    AutomationRunSessionSet,
+    AutomationRunSessionRemoved,
+    AutomationRunPrimarySessionChanged,
+    AutomationRunCancelRequested,
+    /// Unknown raw value from a newer protocol version, preserved verbatim.
+    Unknown(String),
+}
+
+impl serde::Serialize for ActionType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::RootAgentsChanged => serializer.serialize_str("root/agentsChanged"),
+            Self::RootActiveSessionsChanged => {
+                serializer.serialize_str("root/activeSessionsChanged")
+            }
+            Self::SessionReady => serializer.serialize_str("session/ready"),
+            Self::SessionCreationFailed => serializer.serialize_str("session/creationFailed"),
+            Self::SessionChatAdded => serializer.serialize_str("session/chatAdded"),
+            Self::SessionChatRemoved => serializer.serialize_str("session/chatRemoved"),
+            Self::SessionChatUpdated => serializer.serialize_str("session/chatUpdated"),
+            Self::SessionDefaultChatChanged => {
+                serializer.serialize_str("session/defaultChatChanged")
+            }
+            Self::ChatTurnStarted => serializer.serialize_str("chat/turnStarted"),
+            Self::ChatDelta => serializer.serialize_str("chat/delta"),
+            Self::ChatResponsePart => serializer.serialize_str("chat/responsePart"),
+            Self::ChatToolCallStart => serializer.serialize_str("chat/toolCallStart"),
+            Self::ChatToolCallDelta => serializer.serialize_str("chat/toolCallDelta"),
+            Self::ChatToolCallReady => serializer.serialize_str("chat/toolCallReady"),
+            Self::ChatToolCallConfirmed => serializer.serialize_str("chat/toolCallConfirmed"),
+            Self::ChatToolCallComplete => serializer.serialize_str("chat/toolCallComplete"),
+            Self::ChatToolCallResultConfirmed => {
+                serializer.serialize_str("chat/toolCallResultConfirmed")
+            }
+            Self::ChatToolCallContentChanged => {
+                serializer.serialize_str("chat/toolCallContentChanged")
+            }
+            Self::ChatToolCallAuthRequired => serializer.serialize_str("chat/toolCallAuthRequired"),
+            Self::ChatToolCallAuthResolved => serializer.serialize_str("chat/toolCallAuthResolved"),
+            Self::ChatTurnComplete => serializer.serialize_str("chat/turnComplete"),
+            Self::ChatTurnCancelled => serializer.serialize_str("chat/turnCancelled"),
+            Self::ChatError => serializer.serialize_str("chat/error"),
+            Self::ChatTurnResume => serializer.serialize_str("chat/turnResume"),
+            Self::ChatActivityChanged => serializer.serialize_str("chat/activityChanged"),
+            Self::ChatWorkingDirectorySet => serializer.serialize_str("chat/workingDirectorySet"),
+            Self::ChatWorkingDirectoryRemoved => {
+                serializer.serialize_str("chat/workingDirectoryRemoved")
+            }
+            Self::SessionTitleChanged => serializer.serialize_str("session/titleChanged"),
+            Self::ChatUsage => serializer.serialize_str("chat/usage"),
+            Self::ChatReasoning => serializer.serialize_str("chat/reasoning"),
+            Self::SessionServerToolsChanged => {
+                serializer.serialize_str("session/serverToolsChanged")
+            }
+            Self::SessionActiveClientSet => serializer.serialize_str("session/activeClientSet"),
+            Self::SessionActiveClientRemoved => {
+                serializer.serialize_str("session/activeClientRemoved")
+            }
+            Self::SessionWorkingDirectorySet => {
+                serializer.serialize_str("session/workingDirectorySet")
+            }
+            Self::SessionWorkingDirectoryRemoved => {
+                serializer.serialize_str("session/workingDirectoryRemoved")
+            }
+            Self::SessionWorkingDirectoryReplaced => {
+                serializer.serialize_str("session/workingDirectoryReplaced")
+            }
+            Self::SessionInputNeededSet => serializer.serialize_str("session/inputNeededSet"),
+            Self::SessionInputNeededRemoved => {
+                serializer.serialize_str("session/inputNeededRemoved")
+            }
+            Self::ChatPendingMessageSet => serializer.serialize_str("chat/pendingMessageSet"),
+            Self::ChatPendingMessageRemoved => {
+                serializer.serialize_str("chat/pendingMessageRemoved")
+            }
+            Self::ChatQueuedMessagesReordered => {
+                serializer.serialize_str("chat/queuedMessagesReordered")
+            }
+            Self::ChatDraftChanged => serializer.serialize_str("chat/draftChanged"),
+            Self::ChatInputRequested => serializer.serialize_str("chat/inputRequested"),
+            Self::ChatInputAnswerChanged => serializer.serialize_str("chat/inputAnswerChanged"),
+            Self::ChatInputCompleted => serializer.serialize_str("chat/inputCompleted"),
+            Self::SessionCustomizationsChanged => {
+                serializer.serialize_str("session/customizationsChanged")
+            }
+            Self::SessionCustomizationToggled => {
+                serializer.serialize_str("session/customizationToggled")
+            }
+            Self::SessionCustomizationUpdated => {
+                serializer.serialize_str("session/customizationUpdated")
+            }
+            Self::SessionCustomizationRemoved => {
+                serializer.serialize_str("session/customizationRemoved")
+            }
+            Self::SessionMcpServerStateChanged => {
+                serializer.serialize_str("session/mcpServerStateChanged")
+            }
+            Self::SessionMcpServerStartRequested => {
+                serializer.serialize_str("session/mcpServerStartRequested")
+            }
+            Self::SessionMcpServerStopRequested => {
+                serializer.serialize_str("session/mcpServerStopRequested")
+            }
+            Self::ChatTruncated => serializer.serialize_str("chat/truncated"),
+            Self::ChatTurnsLoaded => serializer.serialize_str("chat/turnsLoaded"),
+            Self::SessionIsReadChanged => serializer.serialize_str("session/isReadChanged"),
+            Self::SessionIsArchivedChanged => serializer.serialize_str("session/isArchivedChanged"),
+            Self::SessionActivityChanged => serializer.serialize_str("session/activityChanged"),
+            Self::SessionChangesetsChanged => serializer.serialize_str("session/changesetsChanged"),
+            Self::SessionConfigChanged => serializer.serialize_str("session/configChanged"),
+            Self::SessionMetaChanged => serializer.serialize_str("session/metaChanged"),
+            Self::ChangesetStatusChanged => serializer.serialize_str("changeset/statusChanged"),
+            Self::ChangesetFileSet => serializer.serialize_str("changeset/fileSet"),
+            Self::ChangesetFileRemoved => serializer.serialize_str("changeset/fileRemoved"),
+            Self::ChangesetFilesReviewChanged => {
+                serializer.serialize_str("changeset/filesReviewChanged")
+            }
+            Self::ChangesetContentChanged => serializer.serialize_str("changeset/contentChanged"),
+            Self::ChangesetOperationsChanged => {
+                serializer.serialize_str("changeset/operationsChanged")
+            }
+            Self::ChangesetOperationStatusChanged => {
+                serializer.serialize_str("changeset/operationStatusChanged")
+            }
+            Self::ChangesetCleared => serializer.serialize_str("changeset/cleared"),
+            Self::AnnotationsSet => serializer.serialize_str("annotations/set"),
+            Self::AnnotationsUpdated => serializer.serialize_str("annotations/updated"),
+            Self::AnnotationsRemoved => serializer.serialize_str("annotations/removed"),
+            Self::AnnotationsEntrySet => serializer.serialize_str("annotations/entrySet"),
+            Self::AnnotationsEntryRemoved => serializer.serialize_str("annotations/entryRemoved"),
+            Self::RootTerminalsChanged => serializer.serialize_str("root/terminalsChanged"),
+            Self::RootConfigChanged => serializer.serialize_str("root/configChanged"),
+            Self::TerminalData => serializer.serialize_str("terminal/data"),
+            Self::TerminalInput => serializer.serialize_str("terminal/input"),
+            Self::TerminalResized => serializer.serialize_str("terminal/resized"),
+            Self::TerminalClaimed => serializer.serialize_str("terminal/claimed"),
+            Self::TerminalTitleChanged => serializer.serialize_str("terminal/titleChanged"),
+            Self::TerminalCwdChanged => serializer.serialize_str("terminal/cwdChanged"),
+            Self::TerminalExited => serializer.serialize_str("terminal/exited"),
+            Self::TerminalCleared => serializer.serialize_str("terminal/cleared"),
+            Self::TerminalCommandDetectionAvailable => {
+                serializer.serialize_str("terminal/commandDetectionAvailable")
+            }
+            Self::TerminalCommandExecuted => serializer.serialize_str("terminal/commandExecuted"),
+            Self::TerminalCommandFinished => serializer.serialize_str("terminal/commandFinished"),
+            Self::ResourceWatchChanged => serializer.serialize_str("resourceWatch/changed"),
+            Self::AutomationCreateRequested => {
+                serializer.serialize_str("automation/createRequested")
+            }
+            Self::AutomationUpdateRequested => {
+                serializer.serialize_str("automation/updateRequested")
+            }
+            Self::AutomationSet => serializer.serialize_str("automation/set"),
+            Self::AutomationRemoved => serializer.serialize_str("automation/removed"),
+            Self::AutomationRunLifecycleChanged => {
+                serializer.serialize_str("automationRun/lifecycleChanged")
+            }
+            Self::AutomationRunSessionSet => serializer.serialize_str("automationRun/sessionSet"),
+            Self::AutomationRunSessionRemoved => {
+                serializer.serialize_str("automationRun/sessionRemoved")
+            }
+            Self::AutomationRunPrimarySessionChanged => {
+                serializer.serialize_str("automationRun/primarySessionChanged")
+            }
+            Self::AutomationRunCancelRequested => {
+                serializer.serialize_str("automationRun/cancelRequested")
+            }
+            Self::Unknown(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ActionType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "root/agentsChanged" => Self::RootAgentsChanged,
+            "root/activeSessionsChanged" => Self::RootActiveSessionsChanged,
+            "session/ready" => Self::SessionReady,
+            "session/creationFailed" => Self::SessionCreationFailed,
+            "session/chatAdded" => Self::SessionChatAdded,
+            "session/chatRemoved" => Self::SessionChatRemoved,
+            "session/chatUpdated" => Self::SessionChatUpdated,
+            "session/defaultChatChanged" => Self::SessionDefaultChatChanged,
+            "chat/turnStarted" => Self::ChatTurnStarted,
+            "chat/delta" => Self::ChatDelta,
+            "chat/responsePart" => Self::ChatResponsePart,
+            "chat/toolCallStart" => Self::ChatToolCallStart,
+            "chat/toolCallDelta" => Self::ChatToolCallDelta,
+            "chat/toolCallReady" => Self::ChatToolCallReady,
+            "chat/toolCallConfirmed" => Self::ChatToolCallConfirmed,
+            "chat/toolCallComplete" => Self::ChatToolCallComplete,
+            "chat/toolCallResultConfirmed" => Self::ChatToolCallResultConfirmed,
+            "chat/toolCallContentChanged" => Self::ChatToolCallContentChanged,
+            "chat/toolCallAuthRequired" => Self::ChatToolCallAuthRequired,
+            "chat/toolCallAuthResolved" => Self::ChatToolCallAuthResolved,
+            "chat/turnComplete" => Self::ChatTurnComplete,
+            "chat/turnCancelled" => Self::ChatTurnCancelled,
+            "chat/error" => Self::ChatError,
+            "chat/turnResume" => Self::ChatTurnResume,
+            "chat/activityChanged" => Self::ChatActivityChanged,
+            "chat/workingDirectorySet" => Self::ChatWorkingDirectorySet,
+            "chat/workingDirectoryRemoved" => Self::ChatWorkingDirectoryRemoved,
+            "session/titleChanged" => Self::SessionTitleChanged,
+            "chat/usage" => Self::ChatUsage,
+            "chat/reasoning" => Self::ChatReasoning,
+            "session/serverToolsChanged" => Self::SessionServerToolsChanged,
+            "session/activeClientSet" => Self::SessionActiveClientSet,
+            "session/activeClientRemoved" => Self::SessionActiveClientRemoved,
+            "session/workingDirectorySet" => Self::SessionWorkingDirectorySet,
+            "session/workingDirectoryRemoved" => Self::SessionWorkingDirectoryRemoved,
+            "session/workingDirectoryReplaced" => Self::SessionWorkingDirectoryReplaced,
+            "session/inputNeededSet" => Self::SessionInputNeededSet,
+            "session/inputNeededRemoved" => Self::SessionInputNeededRemoved,
+            "chat/pendingMessageSet" => Self::ChatPendingMessageSet,
+            "chat/pendingMessageRemoved" => Self::ChatPendingMessageRemoved,
+            "chat/queuedMessagesReordered" => Self::ChatQueuedMessagesReordered,
+            "chat/draftChanged" => Self::ChatDraftChanged,
+            "chat/inputRequested" => Self::ChatInputRequested,
+            "chat/inputAnswerChanged" => Self::ChatInputAnswerChanged,
+            "chat/inputCompleted" => Self::ChatInputCompleted,
+            "session/customizationsChanged" => Self::SessionCustomizationsChanged,
+            "session/customizationToggled" => Self::SessionCustomizationToggled,
+            "session/customizationUpdated" => Self::SessionCustomizationUpdated,
+            "session/customizationRemoved" => Self::SessionCustomizationRemoved,
+            "session/mcpServerStateChanged" => Self::SessionMcpServerStateChanged,
+            "session/mcpServerStartRequested" => Self::SessionMcpServerStartRequested,
+            "session/mcpServerStopRequested" => Self::SessionMcpServerStopRequested,
+            "chat/truncated" => Self::ChatTruncated,
+            "chat/turnsLoaded" => Self::ChatTurnsLoaded,
+            "session/isReadChanged" => Self::SessionIsReadChanged,
+            "session/isArchivedChanged" => Self::SessionIsArchivedChanged,
+            "session/activityChanged" => Self::SessionActivityChanged,
+            "session/changesetsChanged" => Self::SessionChangesetsChanged,
+            "session/configChanged" => Self::SessionConfigChanged,
+            "session/metaChanged" => Self::SessionMetaChanged,
+            "changeset/statusChanged" => Self::ChangesetStatusChanged,
+            "changeset/fileSet" => Self::ChangesetFileSet,
+            "changeset/fileRemoved" => Self::ChangesetFileRemoved,
+            "changeset/filesReviewChanged" => Self::ChangesetFilesReviewChanged,
+            "changeset/contentChanged" => Self::ChangesetContentChanged,
+            "changeset/operationsChanged" => Self::ChangesetOperationsChanged,
+            "changeset/operationStatusChanged" => Self::ChangesetOperationStatusChanged,
+            "changeset/cleared" => Self::ChangesetCleared,
+            "annotations/set" => Self::AnnotationsSet,
+            "annotations/updated" => Self::AnnotationsUpdated,
+            "annotations/removed" => Self::AnnotationsRemoved,
+            "annotations/entrySet" => Self::AnnotationsEntrySet,
+            "annotations/entryRemoved" => Self::AnnotationsEntryRemoved,
+            "root/terminalsChanged" => Self::RootTerminalsChanged,
+            "root/configChanged" => Self::RootConfigChanged,
+            "terminal/data" => Self::TerminalData,
+            "terminal/input" => Self::TerminalInput,
+            "terminal/resized" => Self::TerminalResized,
+            "terminal/claimed" => Self::TerminalClaimed,
+            "terminal/titleChanged" => Self::TerminalTitleChanged,
+            "terminal/cwdChanged" => Self::TerminalCwdChanged,
+            "terminal/exited" => Self::TerminalExited,
+            "terminal/cleared" => Self::TerminalCleared,
+            "terminal/commandDetectionAvailable" => Self::TerminalCommandDetectionAvailable,
+            "terminal/commandExecuted" => Self::TerminalCommandExecuted,
+            "terminal/commandFinished" => Self::TerminalCommandFinished,
+            "resourceWatch/changed" => Self::ResourceWatchChanged,
+            "automation/createRequested" => Self::AutomationCreateRequested,
+            "automation/updateRequested" => Self::AutomationUpdateRequested,
+            "automation/set" => Self::AutomationSet,
+            "automation/removed" => Self::AutomationRemoved,
+            "automationRun/lifecycleChanged" => Self::AutomationRunLifecycleChanged,
+            "automationRun/sessionSet" => Self::AutomationRunSessionSet,
+            "automationRun/sessionRemoved" => Self::AutomationRunSessionRemoved,
+            "automationRun/primarySessionChanged" => Self::AutomationRunPrimarySessionChanged,
+            "automationRun/cancelRequested" => Self::AutomationRunCancelRequested,
+            _ => Self::Unknown(raw),
+        })
+    }
 }
 
 // ─── Action Envelope ─────────────────────────────────────────────────
@@ -358,7 +560,7 @@ pub struct ChatTurnStartedAction {
 /// Streaming text chunk from the assistant, appended to a specific response part.
 ///
 /// The server MUST first emit a `chat/responsePart` to create the target
-/// part (markdown or reasoning), then use this action to append text to it.
+/// markdown part, then use this action to append text to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatDeltaAction {
@@ -1020,12 +1222,41 @@ pub struct SessionWorkingDirectorySetAction {
 /// reduced set — so this action is safe to model as idempotent. A host MAY
 /// decline to apply the removal (e.g. an immutable primary directory, see
 /// {@link MultipleWorkingDirectoriesCapability.immutablePrimary}); it then leaves
-/// the set unchanged.
+/// the set unchanged. When the agent advertises
+/// {@link MultipleWorkingDirectoriesCapability.primaryReplacement}, clients MUST
+/// NOT use this generic membership action to remove index `0`; the host MUST
+/// reject such a removal, leaving the protected slot intact.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionWorkingDirectoryRemovedAction {
     /// The working directory to revoke the session's agent tool access to.
     pub directory: Uri,
+}
+
+/// Atomically replaces one of the session's working directories.
+///
+/// This is a targeted compare-and-swap: the reducer is a no-op when
+/// {@link SessionState.workingDirectories} does not contain `directory`.
+/// Otherwise it replaces that entry with `replacement` and deduplicates the
+/// result, preserving every other directory's relative order. When
+/// `replacement` occurs after the target, it moves to the target's position;
+/// for example, `[A, B, C]` with `B → C` becomes `[A, C]`. When it occurs
+/// before the target, it retains its earlier position and the target is removed;
+/// `[A, B, C]` with `C → A` becomes `[A, B]`.
+///
+/// Only valid when the agent advertises
+/// {@link AgentCapabilities.multipleWorkingDirectories}. Replacing index `0`
+/// additionally requires
+/// {@link MultipleWorkingDirectoriesCapability.primaryReplacement}; clients
+/// MUST NOT target an immutable primary. The host MUST validate and apply its
+/// backend side effect before broadcasting an accepted action, or reject it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionWorkingDirectoryReplacedAction {
+    /// URI of the existing entry to replace.
+    pub directory: Uri,
+    /// URI to place in the replaced entry's position.
+    pub replacement: Uri,
 }
 
 /// A working directory was added to this chat's
@@ -1213,23 +1444,27 @@ pub struct SessionCustomizationsChangedAction {
     pub customizations: Vec<Customization>,
 }
 
-/// A client toggled a customization on or off.
+/// A client updated a customization's enablement decisions.
 ///
 /// Matches `id` against every top-level customization first — a plugin or
 /// directory container, or a bare top-level MCP server — then against the
-/// children inside each container (a skill, agent, or other entry), and
-/// sets the matched entry's `enabled` flag. Disabling a container still
-/// disables all of its children — the effective state of a child is
-/// `container.enabled && (child.enabled ?? true)` — so toggling a child
-/// only matters while its container is enabled. Is a no-op when no
+/// children inside each container (a skill, agent, or other entry). Plugins
+/// and MCP servers retain the matched entry's explicit decisions; other
+/// entries update their `enabled` flag. Disabling a plugin still disables all
+/// of its children — the effective state of a plugin child is the plugin's
+/// derived enabled value and `(child.enabled ?? true)` — so toggling a child
+/// only matters while its plugin is enabled. Is a no-op when no
 /// customization has the given `id`.
+///
+/// The `enablement` array completely replaces all explicit decisions. A caller
+/// changing one scope must include every decision it intends to preserve.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCustomizationToggledAction {
-    /// The id of the container or child to toggle.
+    /// The id of the container or child to update.
     pub id: String,
-    /// Whether to enable or disable the targeted customization.
-    pub enabled: bool,
+    /// Explicit enablement decisions, replacing the previous list entirely.
+    pub enablement: Vec<CustomizationEnablement>,
 }
 
 /// Upserts a top-level customization (plugin or directory).
@@ -1473,9 +1708,6 @@ pub struct ChangesetContentChangedAction {
     /// Full replacement operation list. Omit when operations are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operations: Option<Vec<ChangesetOperation>>,
-    /// Error information, if the changeset content change failed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<ErrorInfo>,
 }
 
 /// The set of operations available on this changeset changed. Full
@@ -1569,11 +1801,9 @@ pub struct AnnotationsSetAction {
 pub struct AnnotationsUpdatedAction {
     /// The {@link Annotation.id} of the annotation to update.
     pub annotation_id: String,
-    /// Re-anchors the annotation to the file versions this turn produced.
-    /// Matches a {@link Turn.id} on the owning session. Omit to leave the
-    /// current {@link Annotation.turnId} unchanged.
+    /// Replaces the annotation's provenance. Omit to leave it unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn_id: Option<String>,
+    pub origin: Option<AnnotationOrigin>,
     /// Re-anchors the annotation to this file. Omit to leave the current
     /// {@link Annotation.resource} unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1791,6 +2021,131 @@ pub struct ResourceWatchChangedAction {
     pub changes: AnyValue,
 }
 
+/// Ask the host to create a durable automation at a client-chosen resource.
+///
+/// Clients may dispatch this action only when the host advertises its `create`
+/// automation capability. {@link AutomationCreateRequestedAction.resource |
+/// `resource`} MUST use the `ahp-automation:` scheme and MUST NOT already
+/// identify an unrelated automation.
+///
+/// This side-effect request leaves optimistic catalogue state unchanged. The
+/// host validates trigger ids and configuration, normalizes event-trigger
+/// titles and descriptions, persists the definition, then publishes the
+/// authoritative result with {@link AutomationSetAction | `automation/set`}.
+/// Rejections leave the catalogue unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationCreateRequestedAction {
+    /// Client-chosen `ahp-automation:` URI that becomes {@link AutomationState.resource}.
+    pub resource: Uri,
+    /// Complete initial {@link AutomationState.definition}.
+    pub definition: AutomationDefinition,
+}
+
+/// Ask the host to update editable fields of an existing automation.
+///
+/// Clients may dispatch this action only while the target advertises
+/// {@link AutomationOperation.Update}. The host revalidates that operation and
+/// the client's authorization.
+///
+/// This side-effect request leaves optimistic catalogue state unchanged. The
+/// host applies accepted patches to its current authoritative definition in
+/// action order, revalidates and normalizes affected event triggers, then
+/// publishes the result with
+/// {@link AutomationSetAction | `automation/set`}. Omitted fields remain
+/// unchanged; when accepted actions replace the same field, the later action in
+/// server order wins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationUpdateRequestedAction {
+    /// Target {@link AutomationState.resource}.
+    pub resource: Uri,
+    /// Editable {@link AutomationDefinition} fields to replace.
+    pub changes: AutomationDefinitionPatch,
+}
+
+/// Add or replace one full automation state in
+/// {@link AutomationCatalogState.automations}.
+///
+/// Existing entries are matched by {@link AutomationState.resource} and
+/// replaced in place. A previously unseen resource is appended.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationSetAction {
+    /// Full new or replacement automation state.
+    pub automation: AutomationState,
+}
+
+/// Remove one automation from {@link AutomationCatalogState.automations}.
+///
+/// Clients may dispatch this action only while the target advertises
+/// {@link AutomationOperation.Remove}. The host revalidates that operation
+/// before permanently deleting the automation. A rejected action leaves the
+/// authoritative catalogue and durable definition unchanged.
+///
+/// Removing an unknown resource is a no-op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRemovedAction {
+    /// {@link AutomationState.resource} to remove.
+    pub resource: Uri,
+}
+
+/// Replace the run lifecycle.
+///
+/// The host dispatches this action for every lifecycle transition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunLifecycleChangedAction {
+    /// Complete replacement {@link AutomationRunState.lifecycle}.
+    pub lifecycle: AutomationRunLifecycle,
+}
+
+/// Add a session to {@link AutomationRunState.sessions}.
+///
+/// Session URIs are unique. Setting an existing URI is a no-op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunSessionSetAction {
+    /// Session URI to append to {@link AutomationRunState.sessions} when not already linked.
+    pub session: Uri,
+}
+
+/// Remove a linked session from the run.
+///
+/// Removing the current primary session also clears
+/// {@link AutomationRunState.primarySession}. An unknown URI is a no-op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunSessionRemovedAction {
+    /// Entry in {@link AutomationRunState.sessions} to remove.
+    pub session: Uri,
+}
+
+/// Select or clear the session clients should open first for this run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunPrimarySessionChangedAction {
+    /// New {@link AutomationRunState.primarySession}, or omitted to clear the selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_session: Option<Uri>,
+}
+
+/// Ask the host to cancel this run.
+///
+/// This is the only client-dispatchable automation-run action. It is a
+/// side-effect request and deliberately leaves optimistic state unchanged. The
+/// client may dispatch it only when the host advertises its `runCancellation`
+/// capability and the current lifecycle is `pending` or `running`. The host
+/// revalidates that the run is non-terminal. The authoritative outcome arrives
+/// later through
+/// {@link AutomationRunLifecycleChangedAction}: cancellation may transition to
+/// `cancelled`, or the run may complete or fail before cancellation takes
+/// effect.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunCancelRequestedAction {}
+
 // ─── Partial Summaries ────────────────────────────────────────────────
 
 /// Partial equivalent of ChatSummary — every field is optional for delta updates.
@@ -1910,6 +2265,8 @@ pub enum StateAction {
     SessionWorkingDirectorySet(SessionWorkingDirectorySetAction),
     #[serde(rename = "session/workingDirectoryRemoved")]
     SessionWorkingDirectoryRemoved(SessionWorkingDirectoryRemovedAction),
+    #[serde(rename = "session/workingDirectoryReplaced")]
+    SessionWorkingDirectoryReplaced(SessionWorkingDirectoryReplacedAction),
     #[serde(rename = "chat/workingDirectorySet")]
     ChatWorkingDirectorySet(ChatWorkingDirectorySetAction),
     #[serde(rename = "chat/workingDirectoryRemoved")]
@@ -2006,6 +2363,24 @@ pub enum StateAction {
     TerminalCommandFinished(TerminalCommandFinishedAction),
     #[serde(rename = "resourceWatch/changed")]
     ResourceWatchChanged(ResourceWatchChangedAction),
+    #[serde(rename = "automation/createRequested")]
+    AutomationCreateRequested(Box<AutomationCreateRequestedAction>),
+    #[serde(rename = "automation/updateRequested")]
+    AutomationUpdateRequested(Box<AutomationUpdateRequestedAction>),
+    #[serde(rename = "automation/set")]
+    AutomationSet(Box<AutomationSetAction>),
+    #[serde(rename = "automation/removed")]
+    AutomationRemoved(AutomationRemovedAction),
+    #[serde(rename = "automationRun/lifecycleChanged")]
+    AutomationRunLifecycleChanged(Box<AutomationRunLifecycleChangedAction>),
+    #[serde(rename = "automationRun/sessionSet")]
+    AutomationRunSessionSet(AutomationRunSessionSetAction),
+    #[serde(rename = "automationRun/sessionRemoved")]
+    AutomationRunSessionRemoved(AutomationRunSessionRemovedAction),
+    #[serde(rename = "automationRun/primarySessionChanged")]
+    AutomationRunPrimarySessionChanged(AutomationRunPrimarySessionChangedAction),
+    #[serde(rename = "automationRun/cancelRequested")]
+    AutomationRunCancelRequested(AutomationRunCancelRequestedAction),
     /// Unknown or future variant — preserved as raw JSON for round-trip fidelity.
     /// Reducers treat this as a no-op.
     #[serde(untagged)]

@@ -1,5 +1,4 @@
-// Reducers.kt — Pure state reducers for AHP root, session, terminal, and
-// changeset state.
+// Reducers.kt — Pure state reducers for AHP protocol channels.
 //
 // Hand-written Kotlin port of the per-channel reducers in
 // `types/channels-*/reducer.ts`. Behaviour parity with the TypeScript
@@ -10,6 +9,7 @@ package com.microsoft.agenthostprotocol
 
 import com.microsoft.agenthostprotocol.generated.*
 import java.time.Instant
+import java.time.format.DateTimeFormatterBuilder
 import kotlinx.serialization.json.JsonElement
 
 // ─── Reducer Interface ──────────────────────────────────────────────────────
@@ -18,11 +18,13 @@ import kotlinx.serialization.json.JsonElement
  * A pure state reducer: `reduce(state, action)` returns the next state, with
  * no mutation of [state] and no side effects.
  *
- * The companion top-level functions ([rootReducer], [sessionReducer],
- * [terminalReducer], [changesetReducer], [annotationsReducer], [resourceWatchReducer]) are the canonical implementations.
- * The object instances on this interface ([RootReducer], [SessionReducer],
- * [TerminalReducer], [ChangesetReducer], [AnnotationsReducer]) wrap them for use as values where
- * an instance is needed.
+ * The companion top-level functions ([rootReducer], [sessionReducer], [chatReducer],
+ * [terminalReducer], [changesetReducer], [annotationsReducer], [resourceWatchReducer],
+ * [automationReducer], and [automationRunReducer]) are the canonical implementations.
+ * The object instances on this interface ([RootReducer], [SessionReducer], [ChatReducer],
+ * [TerminalReducer], [ChangesetReducer], [AnnotationsReducer], [ResourceWatchReducer],
+ * [AutomationReducer], and [AutomationRunReducer]) wrap them for use as values where an
+ * instance is needed.
  */
 public fun interface Reducer<S, A> {
     public fun reduce(state: S, action: A): S
@@ -70,18 +72,22 @@ public object ResourceWatchReducer : Reducer<ResourceWatchState, StateAction> {
         resourceWatchReducer(state, action)
 }
 
+/** Pure automation reducer as a [Reducer] instance. Delegates to [automationReducer]. */
+public object AutomationReducer : Reducer<AutomationCatalogState, StateAction> {
+    override fun reduce(state: AutomationCatalogState, action: StateAction): AutomationCatalogState =
+        automationReducer(state, action)
+}
 
-// ─── Timestamp Provider ─────────────────────────────────────────────────────
+/** Pure automation-run reducer as a [Reducer] instance. Delegates to [automationRunReducer]. */
+public object AutomationRunReducer : Reducer<AutomationRunState, StateAction> {
+    override fun reduce(state: AutomationRunState, action: StateAction): AutomationRunState =
+        automationRunReducer(state, action)
+}
 
-/**
- * Injectable timestamp provider. Returns epoch milliseconds.
- *
- * Tests override this to produce deterministic `modifiedAt` values when
- * exercising reducers; production callers should leave it on the default.
- */
-public var currentTimestampProvider: () -> Long = { System.currentTimeMillis() }
+private val isoTimestampFormatter = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
 
-private fun nowIsoString(): String = Instant.ofEpochMilli(currentTimestampProvider()).toString()
+private fun addMillisecondsToTimestamp(timestamp: String, duration: Long): String =
+    isoTimestampFormatter.format(Instant.parse(timestamp).plusMillis(duration))
 
 // ─── Status Bitset Helpers ──────────────────────────────────────────────────
 
@@ -271,21 +277,36 @@ private fun withCustomizationChildren(c: Customization, children: List<ChildCust
     is CustomizationUnknown -> c
 }
 
-private fun withCustomizationEnabled(c: Customization, enabled: Boolean): Customization = when (c) {
-    is CustomizationPlugin -> CustomizationPlugin(c.value.copy(enabled = enabled))
-    is CustomizationDirectory -> CustomizationDirectory(c.value.copy(enabled = enabled))
-    is CustomizationMcpServer -> CustomizationMcpServer(c.value.copy(enabled = enabled))
-    is CustomizationUnknown -> c
+private fun effectiveEnablement(enablement: List<CustomizationEnablement>): Boolean = when (val decision = enablement.firstOrNull()) {
+    is CustomizationEnablement.Global -> decision.value.enabled
+    is CustomizationEnablement.Workspace -> decision.value.enabled
+    is CustomizationEnablement.Session -> decision.value.enabled
+    null -> true
 }
 
-private fun withChildCustomizationEnabled(c: ChildCustomization, enabled: Boolean): ChildCustomization = when (c) {
+private fun withCustomizationEnablement(c: Customization, enablement: List<CustomizationEnablement>): Customization {
+    val enabled = effectiveEnablement(enablement)
+    val provenance = enablement.takeIf { it.isNotEmpty() }?.toList()
+    return when (c) {
+    is CustomizationPlugin -> CustomizationPlugin(c.value.copy(enablement = provenance))
+    is CustomizationDirectory -> CustomizationDirectory(c.value.copy(enabled = enabled))
+    is CustomizationMcpServer -> CustomizationMcpServer(c.value.copy(enablement = provenance))
+    is CustomizationUnknown -> c
+    }
+}
+
+private fun withChildCustomizationEnablement(c: ChildCustomization, enablement: List<CustomizationEnablement>): ChildCustomization {
+    val enabled = effectiveEnablement(enablement)
+    val provenance = enablement.takeIf { it.isNotEmpty() }?.toList()
+    return when (c) {
     is ChildCustomizationAgent -> ChildCustomizationAgent(c.value.copy(enabled = enabled))
     is ChildCustomizationSkill -> ChildCustomizationSkill(c.value.copy(enabled = enabled))
     is ChildCustomizationPrompt -> ChildCustomizationPrompt(c.value.copy(enabled = enabled))
     is ChildCustomizationRule -> ChildCustomizationRule(c.value.copy(enabled = enabled))
     is ChildCustomizationHook -> ChildCustomizationHook(c.value.copy(enabled = enabled))
-    is ChildCustomizationMcpServer -> ChildCustomizationMcpServer(c.value.copy(enabled = enabled))
+    is ChildCustomizationMcpServer -> ChildCustomizationMcpServer(c.value.copy(enablement = provenance))
     is ChildCustomizationUnknown -> c
+    }
 }
 
 private fun childCustomizationId(c: ChildCustomization): String? = when (c) {
@@ -443,7 +464,7 @@ private fun endTurn(
     val withoutTurn = state.copy(
         turns = state.turns + turn,
         activeTurn = null,
-        modifiedAt = nowIsoString(),
+        modifiedAt = addMillisecondsToTimestamp(active.startedAt, turn.duration ?: 0L),
     )
     return withoutTurn.copy(status = chatSummaryStatus(withoutTurn, terminalStatus))
 }
@@ -475,7 +496,6 @@ private fun upsertInputRequest(state: ChatState, request: ChatInputRequest): Cha
     val next = state.copy(activeTurn = activeTurn.copy(responseParts = updated))
     return next.copy(
         status = withStatusFlag(chatSummaryStatus(next), SessionStatus.IS_READ, false),
-        modifiedAt = nowIsoString(),
     )
 }
 
@@ -524,7 +544,7 @@ public fun sessionReducer(state: SessionState, action: StateAction): SessionStat
     is StateActionSessionReady -> state.copy(lifecycle = SessionLifecycle.READY)
 
     is StateActionSessionCreationFailed -> state.copy(
-        lifecycle = SessionLifecycle.CREATION_FAILED,
+        lifecycle = SessionLifecycle.FAILED,
         creationError = action.value.error,
     )
 
@@ -650,6 +670,29 @@ public fun sessionReducer(state: SessionState, action: StateAction): SessionStat
         }
     }
 
+    is StateActionSessionWorkingDirectoryReplaced -> {
+        val list = state.workingDirectories
+        val idx = list?.indexOf(action.value.directory) ?: -1
+        if (list == null || idx < 0) {
+            state
+        } else {
+            val replacementIdx = list.indexOf(action.value.replacement)
+            if (replacementIdx in 0 until idx) {
+                state.copy(workingDirectories = list.filterIndexed { index, _ -> index != idx })
+            } else {
+                state.copy(
+                    workingDirectories = list.mapIndexedNotNull { index, directory ->
+                        when {
+                            index == idx -> action.value.replacement
+                            directory == action.value.replacement -> null
+                            else -> directory
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     is StateActionSessionInputNeededSet -> {
         val request = action.value.request
         val id = sessionInputRequestId(request)
@@ -689,7 +732,7 @@ public fun sessionReducer(state: SessionState, action: StateAction): SessionStat
             val idx = list.indexOfFirst { customizationId(it) == a.id }
             if (idx >= 0) {
                 val updated = list.toMutableList()
-                updated[idx] = withCustomizationEnabled(updated[idx], a.enabled)
+                updated[idx] = withCustomizationEnablement(updated[idx], a.enablement)
                 state.copy(customizations = updated)
             } else run {
                 for (i in list.indices) {
@@ -697,7 +740,7 @@ public fun sessionReducer(state: SessionState, action: StateAction): SessionStat
                     val childIdx = children.indexOfFirst { childCustomizationId(it) == a.id }
                     if (childIdx < 0) continue
                     val newChildren = children.toMutableList()
-                    newChildren[childIdx] = withChildCustomizationEnabled(newChildren[childIdx], a.enabled)
+                    newChildren[childIdx] = withChildCustomizationEnablement(newChildren[childIdx], a.enablement)
                     val updated = list.toMutableList()
                     updated[i] = withCustomizationChildren(list[i], newChildren)
                     return@run state.copy(customizations = updated)
@@ -835,7 +878,7 @@ public fun chatReducer(state: ChatState, action: StateAction): ChatState = when 
         )
         val withStatus = withTurn.copy(
             status = withStatusFlag(chatSummaryStatus(withTurn), SessionStatus.IS_READ, false),
-            modifiedAt = nowIsoString(),
+            modifiedAt = a.startedAt,
         )
         if (a.queuedMessageId == null) {
             withStatus
@@ -1352,7 +1395,6 @@ public fun chatReducer(state: ChatState, action: StateAction): ChatState = when 
             turns = turns,
             turnsNextCursor = if (a.turnId == null) null else state.turnsNextCursor,
             activeTurn = null,
-            modifiedAt = nowIsoString(),
         )
         next.copy(status = chatSummaryStatus(next))
     }
@@ -1397,7 +1439,6 @@ public fun chatReducer(state: ChatState, action: StateAction): ChatState = when 
             }
             state.copy(
                 activeTurn = activeTurn.copy(responseParts = updated),
-                modifiedAt = nowIsoString(),
             )
         }
     }
@@ -1426,7 +1467,6 @@ public fun chatReducer(state: ChatState, action: StateAction): ChatState = when 
             val next = state.copy(activeTurn = activeTurn.copy(responseParts = updated))
             next.copy(
                 status = chatSummaryStatus(next),
-                modifiedAt = nowIsoString(),
             )
         }
     }
@@ -1558,7 +1598,14 @@ public fun terminalReducer(state: TerminalState, action: StateAction): TerminalS
 
     is StateActionTerminalCwdChanged -> state.copy(cwd = action.value.cwd)
 
-    is StateActionTerminalExited -> state.copy(exitCode = action.value.exitCode)
+    is StateActionTerminalExited -> state.copy(
+        lifecycle = TerminalLifecycleStateExited(
+            TerminalExitedLifecycleState(
+                status = TerminalLifecycleStatus.EXITED,
+                exitCode = action.value.exitCode,
+            ),
+        ),
+    )
 
     is StateActionTerminalCleared -> state.copy(content = emptyList())
 
@@ -1659,9 +1706,9 @@ public fun changesetReducer(state: ChangesetState, action: StateAction): Changes
 
     is StateActionChangesetContentChanged ->
         if (action.value.operations == null) {
-            state.copy(files = action.value.files, error = action.value.error)
+            state.copy(files = action.value.files)
         } else {
-            state.copy(files = action.value.files, operations = action.value.operations, error = action.value.error)
+            state.copy(files = action.value.files, operations = action.value.operations)
         }
 
     is StateActionChangesetOperationsChanged ->
@@ -1724,7 +1771,7 @@ public fun annotationsReducer(state: AnnotationsState, action: StateAction): Ann
         } else {
             val annotation = state.annotations[idx]
             val updated = annotation.copy(
-                turnId = action.value.turnId ?: annotation.turnId,
+                origin = action.value.origin ?: annotation.origin,
                 resource = action.value.resource ?: annotation.resource,
                 range = action.value.range ?: annotation.range,
                 resolved = action.value.resolved ?: annotation.resolved
@@ -1797,5 +1844,76 @@ public fun annotationsReducer(state: AnnotationsState, action: StateAction): Ann
  */
 public fun resourceWatchReducer(state: ResourceWatchState, action: StateAction): ResourceWatchState = when (action) {
     is StateActionResourceWatchChanged -> state
+    else -> state
+}
+
+// ─── Automation Reducer ─────────────────────────────────────────────────────
+
+/** Pure reducer for [AutomationCatalogState]. Handles automation-channel action variants. */
+public fun automationReducer(state: AutomationCatalogState, action: StateAction): AutomationCatalogState = when (action) {
+    is StateActionAutomationCreateRequested,
+    is StateActionAutomationUpdateRequested,
+    -> state
+
+    is StateActionAutomationSet -> {
+        val automation = action.value.automation
+        val index = state.automations.indexOfFirst { it.resource == automation.resource }
+        if (index < 0) {
+            state.copy(automations = state.automations + automation)
+        } else {
+            val automations = state.automations.toMutableList()
+            automations[index] = automation
+            state.copy(automations = automations)
+        }
+    }
+
+    is StateActionAutomationRemoved -> {
+        val index = state.automations.indexOfFirst { it.resource == action.value.resource }
+        if (index < 0) {
+            state
+        } else {
+            val automations = state.automations.toMutableList()
+            automations.removeAt(index)
+            state.copy(automations = automations)
+        }
+    }
+
+    else -> state
+}
+
+// ─── Automation Run Reducer ─────────────────────────────────────────────────
+
+/** Pure reducer for [AutomationRunState]. Handles automation-run-channel action variants. */
+public fun automationRunReducer(state: AutomationRunState, action: StateAction): AutomationRunState = when (action) {
+    is StateActionAutomationRunLifecycleChanged ->
+        state.copy(lifecycle = action.value.lifecycle)
+
+    is StateActionAutomationRunSessionSet ->
+        if (action.value.session in state.sessions) {
+            state
+        } else {
+            state.copy(sessions = state.sessions + action.value.session)
+        }
+
+    is StateActionAutomationRunSessionRemoved -> {
+        val session = action.value.session
+        val index = state.sessions.indexOf(session)
+        if (index < 0) {
+            state
+        } else {
+            val sessions = state.sessions.toMutableList()
+            sessions.removeAt(index)
+            state.copy(
+                sessions = sessions,
+                primarySession = if (state.primarySession == session) null else state.primarySession,
+            )
+        }
+    }
+
+    is StateActionAutomationRunPrimarySessionChanged ->
+        state.copy(primarySession = action.value.primarySession)
+
+    is StateActionAutomationRunCancelRequested -> state
+
     else -> state
 }

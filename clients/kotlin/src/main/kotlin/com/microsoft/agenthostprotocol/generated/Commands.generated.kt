@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.contentOrNull
 
 // ─── Command Enums ──────────────────────────────────────────────────────────
@@ -35,18 +36,29 @@ enum class ReconnectResultType {
 /**
  * How a new chat uses its source chat and turn.
  */
-@Serializable
-enum class ChatSourceKind {
-    /**
-     * Copy source history through the referenced turn into the new chat.
-     */
-    @SerialName("fork")
-    FORK,
-    /**
-     * Supply source context without copying it into the new chat's visible history.
-     */
-    @SerialName("sideChat")
-    SIDE_CHAT
+@Serializable(with = ChatSourceKindSerializer::class)
+@JvmInline
+value class ChatSourceKind(val rawValue: String) {
+    companion object {
+        /**
+         * Copy source history through the referenced turn into the new chat.
+         */
+        val FORK: ChatSourceKind = ChatSourceKind("fork")
+        /**
+         * Supply source context without copying it into the new chat's visible history.
+         */
+        val SIDE_CHAT: ChatSourceKind = ChatSourceKind("sideChat")
+    }
+}
+
+internal object ChatSourceKindSerializer : KSerializer<ChatSourceKind> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("ChatSourceKind", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: ChatSourceKind) {
+        encoder.encodeString(value.rawValue)
+    }
+    override fun deserialize(decoder: Decoder): ChatSourceKind =
+        ChatSourceKind(decoder.decodeString())
 }
 
 /**
@@ -63,28 +75,50 @@ enum class ContentEncoding {
 /**
  * The kind of completion items being requested.
  */
-@Serializable
-enum class CompletionItemKind {
-    /**
-     * Completions for the text of a {@link Message} the user is composing.
-     * Each returned item carries an attachment that gets associated with the
-     * message when accepted.
-     */
-    @SerialName("userMessage")
-    USER_MESSAGE
+@Serializable(with = CompletionItemKindSerializer::class)
+@JvmInline
+value class CompletionItemKind(val rawValue: String) {
+    companion object {
+        /**
+         * Completions for the text of a {@link Message} the user is composing.
+         * Each returned item carries an attachment that gets associated with the
+         * message when accepted.
+         */
+        val USER_MESSAGE: CompletionItemKind = CompletionItemKind("userMessage")
+    }
+}
+
+internal object CompletionItemKindSerializer : KSerializer<CompletionItemKind> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("CompletionItemKind", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: CompletionItemKind) {
+        encoder.encodeString(value.rawValue)
+    }
+    override fun deserialize(decoder: Decoder): CompletionItemKind =
+        CompletionItemKind(decoder.decodeString())
 }
 
 /**
  * Discriminant for {@link ResourceResolveResult.type}.
  */
-@Serializable
-enum class ResourceType {
-    @SerialName("file")
-    FILE,
-    @SerialName("directory")
-    DIRECTORY,
-    @SerialName("symlink")
-    SYMLINK
+@Serializable(with = ResourceTypeSerializer::class)
+@JvmInline
+value class ResourceType(val rawValue: String) {
+    companion object {
+        val FILE: ResourceType = ResourceType("file")
+        val DIRECTORY: ResourceType = ResourceType("directory")
+        val SYMLINK: ResourceType = ResourceType("symlink")
+    }
+}
+
+internal object ResourceTypeSerializer : KSerializer<ResourceType> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("ResourceType", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: ResourceType) {
+        encoder.encodeString(value.rawValue)
+    }
+    override fun deserialize(decoder: Decoder): ResourceType =
+        ResourceType(decoder.decodeString())
 }
 
 /**
@@ -255,7 +289,8 @@ data class InitializeParams(
      *
      * The server selects one entry and returns it as `InitializeResult.protocolVersion`.
      * If the server cannot speak any of the offered versions, it MUST return
-     * error code `-32005` (`UnsupportedProtocolVersion`).
+     * error code `-32005` (`UnsupportedProtocolVersion`) with required
+     * `UnsupportedProtocolVersionErrorData` containing `supportedVersions`.
      */
     val protocolVersions: List<String>,
     /**
@@ -339,7 +374,13 @@ data class InitializeResult(
      * defines a template variable, `{level}`, for subscriber-side severity
      * filtering). Clients MAY ignore signals they cannot process.
      */
-    val telemetry: TelemetryCapabilities? = null
+    val telemetry: TelemetryCapabilities? = null,
+    /**
+     * Host-owned automation support. Presence means clients may subscribe to
+     * `ahp-automations://` for {@link AutomationCatalogState}; absence means the
+     * host does not expose an automation catalogue or automation commands.
+     */
+    val automations: AutomationCapabilities? = null
 )
 
 @Serializable
@@ -359,6 +400,45 @@ data class ClientCapabilities(
      */
     val mcpApps: Map<String, JsonElement>? = null
 )
+
+@Serializable
+data class AutomationCapabilities(
+    /**
+     * Present when clients may dispatch {@link AutomationCreateRequestedAction}.
+     */
+    val create: AutomationCreateCapability? = null,
+    /**
+     * Present when definitions may contain {@link AutomationScheduleTrigger | schedule triggers}.
+     */
+    val schedules: AutomationScheduleCapabilities? = null,
+    /**
+     * Present when clients may request cancellation of `pending` or `running`
+     * automation runs.
+     */
+    val runCancellation: AutomationRunCancellationCapability? = null,
+    /**
+     * Maximum terminal entries retained in {@link AutomationState.runs}. Active
+     * runs are not counted toward the limit. Absence means the retention limit is
+     * implementation-defined.
+     */
+    val runHistoryLimit: Long? = null
+)
+
+@Serializable
+class AutomationCreateCapability
+
+@Serializable
+data class AutomationScheduleCapabilities(
+    /**
+     * Smallest permitted interval between consecutive occurrences produced by
+     * {@link AutomationSchedule.expression}. Omission means no restriction beyond
+     * the cron format's one-minute resolution.
+     */
+    val minIntervalMinutes: Long? = null
+)
+
+@Serializable
+class AutomationRunCancellationCapability
 
 @Serializable
 data class Implementation(
@@ -498,18 +578,6 @@ data class SubscribeResult(
 )
 
 @Serializable
-data class SessionForkSource(
-    /**
-     * URI of the existing session to fork from
-     */
-    val session: String,
-    /**
-     * Turn ID in the source session; content up to and including this turn's response is copied
-     */
-    val turnId: String
-)
-
-@Serializable
 data class CreateSessionParams(
     /**
      * Channel URI this command targets.
@@ -528,26 +596,19 @@ data class CreateSessionParams(
     /**
      * The working directories the session's agent is granted tool access to.
      * A session may span multiple directories; they are equal peers except when
-     * the agent advertises
-     * {@link MultipleWorkingDirectoriesCapability.immutablePrimary} (in which case
-     * the first entry is a fixed process root).
+     * the agent advertises a protected-primary capability. An
+     * {@link MultipleWorkingDirectoriesCapability.immutablePrimary | immutable
+     * primary} is fixed, while a
+     * {@link MultipleWorkingDirectoriesCapability.primaryReplacement | replaceable
+     * primary} is changed only with `session/workingDirectoryReplaced`.
      *
      * A client MUST NOT supply more than one entry unless the agent advertises
      * {@link AgentCapabilities.multipleWorkingDirectories}; a server without that
      * capability treats only the first entry as the session's working directory
-     * and ignores the rest. Dispatch `session/workingDirectorySet` /
-     * `session/workingDirectoryRemoved` to change the set after the session has
-     * started.
-     *
-     * Ignored for forked sessions — a fork inherits its working directories
-     * from the source session identified by `fork`.
+     * and ignores the rest. Dispatch working-directory actions to change the set
+     * after the session has started.
      */
     val workingDirectories: List<String>? = null,
-    /**
-     * Fork from an existing session. The new session is populated with content
-     * from the source session up to and including the specified turn's response.
-     */
-    val fork: SessionForkSource? = null,
     /**
      * Agent-specific configuration values collected via `resolveSessionConfig`.
      * Keys and values correspond to the schema returned by the server.
@@ -1497,6 +1558,98 @@ data class ChangesetOperationFollowUp(
     val external: Boolean? = null
 )
 
+@Serializable
+data class ListAutomationTriggerDefinitionsParams(
+    /**
+     * Channel URI this command targets.
+     */
+    val channel: String,
+    /**
+     * Optional JSON-serializable metadata associated with this request.
+     * Receivers MUST ignore keys they do not understand.
+     */
+    @SerialName("_meta")
+    val meta: Map<String, JsonElement>? = null,
+    /**
+     * Prospective provider id matching {@link AgentInfo.provider}, or omitted for the host default.
+     */
+    val provider: String? = null,
+    /**
+     * Prospective {@link AutomationSessionTemplate.workingDirectories}.
+     */
+    val workingDirectories: List<String>? = null,
+    /**
+     * Prospective resolved {@link AutomationSessionTemplate.config}.
+     */
+    val sessionConfig: Map<String, JsonElement>? = null
+)
+
+@Serializable
+data class ListAutomationTriggerDefinitionsResult(
+    /**
+     * Available event trigger definitions.
+     */
+    val items: List<AutomationTriggerDefinition>
+)
+
+@Serializable
+data class RunAutomationParams(
+    /**
+     * Channel URI this command targets.
+     */
+    val channel: String,
+    /**
+     * Optional JSON-serializable metadata associated with this request.
+     * Receivers MUST ignore keys they do not understand.
+     */
+    @SerialName("_meta")
+    val meta: Map<String, JsonElement>? = null,
+    /**
+     * Target {@link AutomationState.resource}.
+     */
+    val automation: String,
+    /**
+     * Durable client-generated idempotency key. Retrying with the same key and
+     * automation MUST return the original run URI rather than create another
+     * run.
+     */
+    val requestId: String
+)
+
+@Serializable
+data class RunAutomationResult(
+    /**
+     * Subscribable `ahp-automation-run:` URI matching {@link AutomationRunState.resource}.
+     */
+    val resource: String
+)
+
+@Serializable
+data class FetchAutomationRunsParams(
+    /**
+     * Channel URI this command targets.
+     */
+    val channel: String,
+    /**
+     * Optional JSON-serializable metadata associated with this request.
+     * Receivers MUST ignore keys they do not understand.
+     */
+    @SerialName("_meta")
+    val meta: Map<String, JsonElement>? = null,
+    /**
+     * Target {@link AutomationState.resource}.
+     */
+    val automation: String,
+    /**
+     * Cursor previously received as {@link AutomationState.runsNextCursor}.
+     * Omit to request the first page not already included by the snapshot.
+     */
+    val cursor: String? = null
+)
+
+@Serializable
+class FetchAutomationRunsResult
+
 // ─── ChatSource Union ───────────────────────────────────────────────────────
 
 @Serializable(with = ChatSourceSerializer::class)
@@ -1506,6 +1659,16 @@ sealed interface ChatSource
 value class ChatSourceFork(val value: ForkChatSource) : ChatSource
 @JvmInline
 value class ChatSourceSideChat(val value: SideChatSource) : ChatSource
+/**
+ * Forward-compat catch-all for unknown ChatSource discriminators.
+ *
+ * Older clients may receive newer wire variants they don't recognise; capturing
+ * the raw `JsonObject` lets such payloads round-trip through the client unchanged.
+ * Reducers handle this variant conservatively on a per-union basis (typically
+ * as a no-op, but see `Reducers.kt` for the exact treatment).
+ */
+@JvmInline
+value class ChatSourceUnknown(val raw: JsonObject) : ChatSource
 
 internal object ChatSourceSerializer : KSerializer<ChatSource> {
     override val descriptor: SerialDescriptor =
@@ -1518,11 +1681,11 @@ internal object ChatSourceSerializer : KSerializer<ChatSource> {
         val obj = element as? JsonObject
             ?: error("Expected JsonObject for ChatSource")
         val discriminant = (obj["kind"] as? JsonPrimitive)?.content
-            ?: error("Missing kind discriminator on ChatSource")
+            ?: return ChatSourceUnknown(obj)
         return when (discriminant) {
             "fork" -> ChatSourceFork(input.json.decodeFromJsonElement(ForkChatSource.serializer(), element))
             "sideChat" -> ChatSourceSideChat(input.json.decodeFromJsonElement(SideChatSource.serializer(), element))
-            else -> error("Unknown ChatSource discriminator: $discriminant")
+            else -> ChatSourceUnknown(obj)
         }
     }
 
@@ -1532,6 +1695,7 @@ internal object ChatSourceSerializer : KSerializer<ChatSource> {
         val element: JsonElement = when (value) {
             is ChatSourceFork -> output.json.encodeToJsonElement(ForkChatSource.serializer(), value.value)
             is ChatSourceSideChat -> output.json.encodeToJsonElement(SideChatSource.serializer(), value.value)
+            is ChatSourceUnknown -> value.raw
         }
         output.encodeJsonElement(element)
     }

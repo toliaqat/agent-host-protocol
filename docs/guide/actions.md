@@ -32,6 +32,23 @@ These mutate root state and travel on the [Root Channel](/specification/root-cha
 | `root/terminalsChanged` | No | Lightweight terminal catalogue changed (full replacement) |
 | `root/configChanged` | **Yes** | Host-level configuration values changed |
 
+## Automation Catalogue Actions
+
+Automation catalogue actions travel on `ahp-automations://`.
+
+| Type | Client-dispatchable? | When |
+|---|---|---|
+| `automation/createRequested` | **Yes** | A client asks the host to persist a complete definition at a client-chosen resource. |
+| `automation/updateRequested` | **Yes** | A client asks the host to apply a definition patch in action order. |
+| `automation/set` | No | The host adds or replaces one complete automation state. |
+| `automation/removed` | **Yes** | A client permanently removes an automation while its `dispose` operation is available, or the host removes an entry that is no longer visible. |
+
+Create and update requests leave catalogue state unchanged until the host
+publishes an authoritative `automation/set`. The host applies accepted patches
+to its current definition in action order and revalidates client-dispatched
+removals. Rejected actions carry `ActionEnvelope.rejectionReason`; a rejected
+removal causes the originating client to restore its optimistic state.
+
 ## Session & Chat Actions
 
 Actions travel on the channel named by their prefix: `session/*` actions on the [Session Channel](/specification/session-channel) (`ahp-session:/<uuid>`), and `chat/*` actions on a [Chat Channel](/specification/chat-channel) (`ahp-chat:/<cid>`). A session is a catalog of chats; its per-conversation activity — turns, streaming, tool calls, pending messages, and input requests — lives on the chat channels, while lifecycle, metadata, tool-registry, and customization actions live on the session channel. Some actions are server-only (produced by the agent backend), others are client-dispatchable.
@@ -126,7 +143,7 @@ See [Elicitation](/guide/elicitation) for the request lifecycle.
 | Type | Client-dispatchable? | When |
 |---|---|---|
 | `session/customizationsChanged` | No | Server replaced the session's top-level customization list (full replacement) |
-| `session/customizationToggled` | **Yes** | Client toggled a container or child customization on or off by id |
+| `session/customizationToggled` | **Yes** | Client replaced a customization's explicit enablement decisions by id |
 | `session/customizationUpdated` | No | Server upserted a top-level container (plugin or directory) by id (full-entry replacement, including children) |
 | `session/customizationRemoved` | No | Server removed a customization by id (containers cascade to children) |
 
@@ -194,7 +211,7 @@ The client applies the action **optimistically** to its local state before sendi
 | `chat/pendingMessageSet` | Stores a steering or queued message (upsert); if queued and idle, auto-starts a turn |
 | `chat/pendingMessageRemoved` | Cancels a pending message before it is consumed |
 | `chat/queuedMessagesReordered` | Reorders queued messages; unknown IDs ignored, unmentioned messages kept at end |
-| `session/customizationToggled` | Toggles a container or child customization on or off by id |
+| `session/customizationToggled` | Replaces a customization's explicit enablement decisions by id |
 | `session/isReadChanged` | Marks the session as read or unread |
 | `session/isArchivedChanged` | Archives or unarchives the session |
 

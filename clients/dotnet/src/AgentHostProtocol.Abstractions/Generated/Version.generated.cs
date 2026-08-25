@@ -19,11 +19,6 @@ public static class ProtocolVersion
     private static readonly string[] s_supported =
     {
         "1.0.0",
-        "0.8.0",
-        "0.7.0",
-        "0.6.0",
-        "0.5.2",
-        "0.5.1",
     };
 
     /// <summary>

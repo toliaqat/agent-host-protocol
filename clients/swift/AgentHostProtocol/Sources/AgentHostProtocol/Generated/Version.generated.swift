@@ -14,9 +14,4 @@ public let PROTOCOL_VERSION: String = "1.0.0"
 /// protocol versions if the host doesn't accept the newest one.
 public let SUPPORTED_PROTOCOL_VERSIONS: [String] = [
     "1.0.0",
-    "0.8.0",
-    "0.7.0",
-    "0.6.0",
-    "0.5.2",
-    "0.5.1",
 ]

@@ -35,11 +35,6 @@ export const PROTOCOL_VERSION = '1.0.0';
  */
 export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([
   '1.0.0',
-  '0.8.0',
-  '0.7.0',
-  '0.6.0',
-  '0.5.2',
-  '0.5.1',
 ]);
 
 // ─── SemVer Comparison ───────────────────────────────────────────────────────
@@ -125,6 +120,7 @@ export const ACTION_INTRODUCED_IN: { readonly [K in StateAction['type']]: string
   [ActionType.ChatTurnComplete]: '0.4.0',
   [ActionType.ChatTurnCancelled]: '0.4.0',
   [ActionType.ChatError]: '0.4.0',
+  [ActionType.ChatTurnResume]: '1.0.0',
   [ActionType.ChatActivityChanged]: '0.5.0',
   [ActionType.ChatWorkingDirectorySet]: '0.7.0',
   [ActionType.ChatWorkingDirectoryRemoved]: '0.7.0',

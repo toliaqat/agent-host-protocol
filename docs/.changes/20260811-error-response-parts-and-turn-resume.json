@@ -1,0 +1,4 @@
+{
+  "type": "changed",
+  "message": "`chat/error` now stores durable error response parts, resumable errors can reopen the same turn through `chat/turnResume`, and clients require protocol 1.0 for the new wire shape."
+}

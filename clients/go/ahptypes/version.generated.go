@@ -13,11 +13,6 @@ const ProtocolVersion = "1.0.0"
 // shared backing array.
 var supportedProtocolVersions = []string{
 	"1.0.0",
-	"0.8.0",
-	"0.7.0",
-	"0.6.0",
-	"0.5.2",
-	"0.5.1",
 }
 
 // SupportedProtocolVersions returns every protocol version this client
